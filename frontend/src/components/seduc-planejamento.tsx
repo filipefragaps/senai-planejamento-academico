@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarDays, Download, Loader2, Save, X } from "lucide-react";
+import { CalendarDays, Download, Loader2, RotateCcw, Save, X } from "lucide-react";
 import { api, professoresApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +32,51 @@ const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart
 const fmtData = (iso: string) => iso.split("-").reverse().join("/");
 const diaSemana = (iso: string) => (new Date(iso + "T12:00:00").getDay() + 6) % 7; // 0 = segunda
 const erroApi = (e: any) => e?.response?.data?.detail || e?.message || "Erro inesperado";
+
+// ── Organização automática ────────────────────────────────────────────────────
+
+/** Aulas por dia pela CH: 40h → 1, 80h → 2, 120h → 3…
+ *  Aceita a CH cadastrada em hora-relógio (33h = 40 aulas de 50 min → 1) ou já "redonda"
+ *  (40h → 1): usa a leitura que dá o número mais inteiro. */
+export function aulasSugeridas(ch: number, minutosAula: number): number {
+  const porHora = ch / 40;
+  const porAula = (ch * 60) / minutosAula / 40;
+  const dist = (x: number) => Math.abs(x - Math.round(x));
+  const v = dist(porHora) < dist(porAula) ? porHora : porAula;
+  return Math.max(1, Math.round(v));
+}
+
+/** Divide as UCs entre Dia 1 e Dia 2 para cada dia fechar `aulasPorDia`.
+ *  `fixos` = UCs com dia escolhido pelo coordenador (não mudam). Empate → mantém a ordem
+ *  do curso (UCs mais cedo no Dia 1). */
+export function distribuirDias(
+  itens: { id: number; aulas: number }[], aulasPorDia: number, fixos: Record<number, 1 | 2> = {},
+): Record<number, 1 | 2> {
+  const livres = itens.filter((i) => !fixos[i.id]);
+  const base = { 1: 0, 2: 0 } as Record<1 | 2, number>;
+  itens.forEach((i) => { if (fixos[i.id]) base[fixos[i.id]] += i.aulas; });
+  const res: Record<number, 1 | 2> = { ...fixos };
+  if (livres.length <= 16) {
+    let melhor = -1, melhorCusto = Infinity;
+    for (let m = 0; m < 1 << livres.length; m++) {
+      let s1 = base[1], s2 = base[2], ordem = 0;
+      livres.forEach((it, k) => {
+        if (m & (1 << k)) { s2 += it.aulas; } else { s1 += it.aulas; ordem += k; }
+      });
+      const custo = (Math.abs(s1 - aulasPorDia) + Math.abs(s2 - aulasPorDia)) * 10_000 + ordem;
+      if (custo < melhorCusto) { melhorCusto = custo; melhor = m; }
+    }
+    livres.forEach((it, k) => { res[it.id] = melhor & (1 << k) ? 2 : 1; });
+  } else {
+    // muitas UCs: maior primeiro, no dia que tem mais espaço
+    const s = { ...base };
+    [...livres].sort((a, b) => b.aulas - a.aulas).forEach((it) => {
+      const d: 1 | 2 = aulasPorDia - s[1] >= aulasPorDia - s[2] ? 1 : 2;
+      res[it.id] = d; s[d] += it.aulas;
+    });
+  }
+  return res;
+}
 
 function lerLocal<T>(chave: string): T | null {
   try {
@@ -68,14 +113,26 @@ export function SeducPlanejamento({
   const [prof1, setProf1] = useState<number | "">(salvo?.prof1 ?? "");
   const [prof2, setProf2] = useState<number | "">(salvo?.prof2 ?? "");
   const [mesmoDocente, setMesmoDocente] = useState<boolean>(salvo?.mesmoDocente ?? true);
-  const [cfg, setCfg] = useState<Record<number, CfgUC>>(salvo?.cfg ?? {});
+  // Só o que o coordenador mudou; o resto é calculado automaticamente
+  const [ajustes, setAjustes] = useState<Record<number, Partial<CfgUC>>>(salvo?.ajustes ?? {});
   const [proposta, setProposta] = useState<PropostaSeduc | null>(null);
 
   const ucsAtivas = ucs.filter((u) => !u.nao_agendar);
 
   useEffect(() => {
-    gravarLocal(chave, { dia1, dia2, aulasPorDia, minutosAula, horario, prof1, prof2, mesmoDocente, cfg });
-  }, [chave, dia1, dia2, aulasPorDia, minutosAula, horario, prof1, prof2, mesmoDocente, cfg]);
+    gravarLocal(chave, { dia1, dia2, aulasPorDia, minutosAula, horario, prof1, prof2, mesmoDocente, ajustes });
+  }, [chave, dia1, dia2, aulasPorDia, minutosAula, horario, prof1, prof2, mesmoDocente, ajustes]);
+
+  const cfg = useMemo<Record<number, CfgUC>>(() => {
+    const itens = ucsAtivas.map((u) => ({
+      id: u.id, aulas: ajustes[u.id]?.aulas_dia ?? aulasSugeridas(u.carga_horaria || 0, minutosAula),
+    }));
+    const fixos: Record<number, 1 | 2> = {};
+    ucsAtivas.forEach((u) => { const d = ajustes[u.id]?.dia; if (d) fixos[u.id] = d; });
+    const dias = distribuirDias(itens, aulasPorDia, fixos);
+    return Object.fromEntries(itens.map((i) => [i.id, { dia: dias[i.id] ?? 1, aulas_dia: i.aulas }]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ucs, ajustes, aulasPorDia, minutosAula]);
 
   const { data: professores = [] } = useQuery({
     queryKey: ["professores-ativos-seduc"],
@@ -84,7 +141,8 @@ export function SeducPlanejamento({
   });
 
   const cfgDe = (id: number): CfgUC => cfg[id] ?? { dia: 1, aulas_dia: 1 };
-  const setUC = (id: number, patch: Partial<CfgUC>) => setCfg((p) => ({ ...p, [id]: { ...cfgDe(id), ...patch } }));
+  const setUC = (id: number, patch: Partial<CfgUC>) => setAjustes((p) => ({ ...p, [id]: { ...p[id], ...patch } }));
+  const nAjustes = Object.keys(ajustes).filter((id) => ucsAtivas.some((u) => u.id === +id)).length;
   const soma = (n: 1 | 2) => ucsAtivas.filter((u) => cfgDe(u.id).dia === n).reduce((s, u) => s + cfgDe(u.id).aulas_dia, 0);
   const s1 = soma(1), s2 = soma(2);
   const docente2 = mesmoDocente ? prof1 : prof2;
@@ -116,8 +174,9 @@ export function SeducPlanejamento({
       <div>
         <p className="text-xs font-semibold text-amber-800">Planejamento SEDUC — 2 dias por semana</p>
         <p className="text-[10px] text-amber-700 mt-0.5">
-          Cada dia tem {aulasPorDia} aulas de {minutosAula} min ({hm(aulasPorDia * minutosAula)}), sem intervalo. Informe o dia e o
-          nº de aulas de cada UC; os horários são calculados e, quando uma UC termina, o tempo é completado com as outras.
+          Cada dia tem {aulasPorDia} aulas de {minutosAula} min ({hm(aulasPorDia * minutosAula)}), sem intervalo. O dia e o nº de
+          aulas de cada UC são organizados automaticamente (40h → 1 aula/dia, 80h → 2…); altere se precisar. Os horários são
+          calculados e, quando uma UC termina, o tempo é completado com as outras.
         </p>
       </div>
 
@@ -192,7 +251,16 @@ export function SeducPlanejamento({
                 const c = cfgDe(u.id);
                 return (
                   <tr key={u.id}>
-                    <td className="px-2 py-1 font-medium text-gray-800">{u.nome}</td>
+                    <td className="px-2 py-1 font-medium text-gray-800">
+                      {u.nome}
+                      {ajustes[u.id] && (
+                        <button type="button" title="Voltar ao automático"
+                                onClick={() => setAjustes((p) => { const n = { ...p }; delete n[u.id]; return n; })}
+                                className="ml-1.5 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-normal text-sky-800 hover:bg-sky-200">
+                          ajustado ×
+                        </button>
+                      )}
+                    </td>
                     <td className="px-2 py-1">
                       <select className="input h-7 py-0 text-[11px]" value={c.dia}
                               onChange={(e) => setUC(u.id, { dia: +e.target.value as 1 | 2 })}>
@@ -219,6 +287,11 @@ export function SeducPlanejamento({
         <Contador n={1} s={s1} />
         <Contador n={2} s={s2} />
         {dia1 === dia2 && <span className="text-[11px] text-red-700">Dia 1 e Dia 2 precisam ser diferentes.</span>}
+        <button type="button" disabled={!nAjustes} onClick={() => setAjustes({})}
+                className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                title="Descarta os ajustes manuais e refaz a sugestão">
+          <RotateCcw className="h-3 w-3" /> Reorganizar automaticamente{nAjustes ? ` (${nAjustes} ajuste${nAjustes > 1 ? "s" : ""})` : ""}
+        </button>
         <span className="text-[11px] text-amber-700">Início: {dataInicioPadrao ? fmtData(dataInicioPadrao) : "início do evento"}</span>
         <button className="btn-primary ml-auto inline-flex items-center gap-1.5 text-sm"
                 disabled={!ucsAtivas.length || dia1 === dia2 || gerar.isPending}
