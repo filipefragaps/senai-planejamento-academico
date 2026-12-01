@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import {
   AlertTriangle, CheckCircle2, FileText, Printer, Search, X, ChevronDown, ChevronRight, Layers, Loader2, Lock, RefreshCw, Save, Unlock, Users,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, professoresApi } from "@/lib/api";
 import { PageHeader } from "@/components/page-header";
 import { cn } from "@/lib/utils";
 
@@ -27,9 +27,10 @@ type Alocacao = {
   uc_id: number; uc_nome: string; uc_codigo: string; etapa: string | null; carga_horaria: number;
   professor_id: number | null; professor_nome: string | null; aulas_necessarias: number; datas_aulas: string[];
   justificativa: string; alerta: string | null; score: number; travado: boolean; candidatos: Candidato[];
-  primeira_aula: string | null; ultima_aula: string | null;
+  primeira_aula: string | null; ultima_aula: string | null; horas?: number; pre_requisitos?: string[];
 };
-type EventoProposta = { evento_id: number; nome_turma: string; modulo: string | null; motor?: "otimizado" | "padrao"; alocacoes: Alocacao[] };
+type EventoProposta = { evento_id: number; nome_turma: string; modulo: string | null; motor?: "otimizado" | "padrao"; alocacoes: Alocacao[];
+  ead_fora?: { uc_id: number; uc_nome: string; carga_horaria: number }[] };
 type Proposta = {
   status: string;
   eventos: EventoProposta[];
@@ -77,6 +78,11 @@ export default function PlanejamentoLotePage() {
   const [travas, setTravas] = useState<Record<string, number>>({}); // "evento:uc" → professor
   const [proposta, setProposta] = useState<Proposta | null>(null);
   const [desatualizada, setDesatualizada] = useState(false);
+  const { data: todosProfessores = [] } = useQuery({
+    queryKey: ["professores-ativos-lote"],
+    queryFn: () => professoresApi.listar({ ativo: true }),
+    staleTime: 300_000,
+  });
   const [abertos, setAbertos] = useState<Set<number>>(new Set());
   const [gravados, setGravados] = useState<Record<number, "ok" | string>>({});
   const [relatorio, setRelatorio] = useState(false);
@@ -169,7 +175,7 @@ export default function PlanejamentoLotePage() {
         if (gravados[ev.evento_id] === "ok") { res[ev.evento_id] = "ok"; continue; }
         try {
           await api.post(`/planejamento/confirmar/${ev.evento_id}`, {
-            alocacoes: ev.alocacoes.map(({ candidatos, travado, primeira_aula, ultima_aula, ...a }) => a),
+            alocacoes: ev.alocacoes.map(({ candidatos, travado, primeira_aula, ultima_aula, horas, pre_requisitos, ...a }) => a),
             substituir_futuras: true,
           });
           res[ev.evento_id] = "ok";
@@ -193,12 +199,15 @@ export default function PlanejamentoLotePage() {
   }
 
   function trocarProfessor(eventoId: number, ucId: number, profId: number | null) {
+    if (!proposta) return;
+    const outro = (todosProfessores as any[]).find((p) => p.id === profId);
+    setProposta(aplicarTroca(proposta, eventoId, ucId, profId, outro, todosEventos));
     setTravas((prev) => {
       const next = { ...prev };
       if (profId) next[`${eventoId}:${ucId}`] = profId; else delete next[`${eventoId}:${ucId}`];
       return next;
     });
-    setDesatualizada(true);
+    setGravados((prev) => { const n = { ...prev }; delete n[eventoId]; return n; });
   }
 
   function alternar(id: number) {
@@ -416,10 +425,11 @@ export default function PlanejamentoLotePage() {
             </div>
           )}
 
-          {desatualizada && (
+          {nTravas > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
               <Lock className="h-4 w-4" />
-              Você escolheu {nTravas} professor(es) manualmente. Recalcule para reorganizar as demais UCs respeitando essas escolhas.
+              Você trocou {nTravas} professor(es). A troca já vale para gravar e as demais UCs não mudam.
+              Se preferir, recalcule para o sistema redistribuir as outras UCs considerando as suas escolhas.
               <button className="btn-primary ml-auto inline-flex items-center gap-1 text-xs" disabled={gerar.isPending}
                       onClick={() => gerar.mutate(travas)}>
                 {gerar.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Recalcular
@@ -523,7 +533,8 @@ export default function PlanejamentoLotePage() {
                               <tr key={a.uc_id} className={cn(!a.professor_id && a.datas_aulas.length > 0 && "bg-amber-50/40")}>
                                 <td className="px-4 py-2">
                                   <div className="font-medium text-gray-800">{a.uc_nome}</div>
-                                  {a.alerta && <div className="text-[11px] text-amber-700">{a.alerta}</div>}
+                                  {!!a.pre_requisitos?.length && <div className="text-[11px] text-amber-700">após: {a.pre_requisitos.join(", ")}</div>}
+                                  {a.alerta && <div className={cn("text-[11px]", a.alerta.startsWith("⚠") ? "text-red-600" : "text-amber-700")}>{a.alerta}</div>}
                                 </td>
                                 <td className="px-4 py-2 text-xs text-gray-600 whitespace-nowrap">{fmt(a.primeira_aula)} → {fmt(a.ultima_aula)}</td>
                                 <td className="px-4 py-2 text-right tabular-nums">{a.datas_aulas.length}</td>
@@ -532,21 +543,32 @@ export default function PlanejamentoLotePage() {
                                     <select className="input h-8 py-0 text-xs" value={valor}
                                             onChange={(e) => trocarProfessor(ev.evento_id, a.uc_id, e.target.value ? Number(e.target.value) : null)}>
                                       <option value="">— sem professor —</option>
-                                      {[...a.candidatos].sort((p, q) => Number(!!p.conflito) - Number(!!q.conflito)).map((c) => (
-                                        <option key={c.professor_id} value={c.professor_id}>
-                                          {c.nome} ({c.tipo}){c.conflito ? " · já tem aula neste horário" : c.disponivel ? "" : " · sem disponibilidade"}
-                                        </option>
-                                      ))}
+                                      <optgroup label="Habilitados para a UC">
+                                        {[...a.candidatos].sort((p, q) => Number(!!p.conflito) - Number(!!q.conflito)).map((c) => (
+                                          <option key={c.professor_id} value={c.professor_id}>
+                                            {c.nome} ({c.tipo}){c.conflito ? " · já tem aula neste horário" : c.disponivel ? "" : " · sem disponibilidade"}
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                      <optgroup label="Outros professores (sem habilitação cadastrada)">
+                                        {(todosProfessores as any[]).filter((p) => !a.candidatos.some((c) => c.professor_id === p.id)).map((p) => (
+                                          <option key={p.id} value={p.id}>{p.nome} ({p.tipo})</option>
+                                        ))}
+                                      </optgroup>
                                     </select>
-                                    {travas[chave] ? (
-                                      <button title="Destravar" onClick={() => trocarProfessor(ev.evento_id, a.uc_id, null)}
-                                              className="text-blue-600 hover:text-blue-800"><Lock className="h-3.5 w-3.5" /></button>
-                                    ) : a.travado ? <Lock className="h-3.5 w-3.5 text-blue-400" /> : <Unlock className="h-3.5 w-3.5 text-gray-200" />}
+                                    {travas[chave] || a.travado ? <Lock className="h-3.5 w-3.5 text-blue-500" aria-label="Escolhido manualmente" />
+                                      : <Unlock className="h-3.5 w-3.5 text-gray-200" />}
                                   </div>
                                 </td>
                               </tr>
                             );
                           })}
+                          {(ev.ead_fora ?? []).map((u) => (
+                            <tr key={`ead-${u.uc_id}`} className="bg-gray-50 text-gray-400">
+                              <td className="px-4 py-2">{u.uc_nome}</td>
+                              <td className="px-4 py-2 text-xs" colSpan={3}>EaD — fora do planejamento ({u.carga_horaria}h)</td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
                     )}
@@ -830,4 +852,100 @@ function Tile({ titulo, valor, ok }: { titulo: string; valor: string; ok: boolea
       <p className={cn("mt-1 text-2xl font-bold tabular-nums", ok ? "text-gray-900" : "text-amber-600")}>{valor}</p>
     </div>
   );
+}
+
+
+// ── Troca pontual de professor (sem recalcular) ───────────────────────────────
+
+function _min(h: string | null | undefined) {
+  if (!h) return null;
+  const [a, b] = h.split(":").map(Number);
+  return a * 60 + (b || 0);
+}
+
+function aplicarTroca(prop: Proposta, eventoId: number, ucId: number, profId: number | null,
+                      outro: { id: number; nome: string; tipo: string; horas_contratadas?: number } | undefined,
+                      eventos: EventoCurso[]): Proposta {
+  const ev = prop.eventos.find((e) => e.evento_id === eventoId);
+  const a = ev?.alocacoes.find((x) => x.uc_id === ucId);
+  if (!ev || !a) return prop;
+  const antigo = a.professor_id;
+  if (antigo === profId) return prop;
+  const cand = a.candidatos.find((c) => c.professor_id === profId);
+  const nome = cand?.nome ?? outro?.nome ?? null;
+  const tipo = cand?.tipo ?? outro?.tipo ?? "";
+  const horas = a.horas ?? 0;
+  const n = a.datas_aulas.length;
+
+  // Choque com outra UC deste lote (mesmo professor, mesma data, horário sobreposto)
+  const horario = (id: number) => {
+    const e = eventos.find((x) => x.id === id);
+    return [_min(e?.horario_inicio), _min(e?.horario_fim)] as const;
+  };
+  let choque: string | null = null;
+  if (profId) {
+    const [hi, hf] = horario(eventoId);
+    const datas = new Set(a.datas_aulas);
+    for (const e2 of prop.eventos) {
+      const [hi2, hf2] = horario(e2.evento_id);
+      const sobrepoe = hi == null || hf == null || hi2 == null || hf2 == null || (hi < hf2 && hi2 < hf);
+      for (const b of e2.alocacoes) {
+        if (b === a || b.professor_id !== profId || !sobrepoe) continue;
+        if (b.datas_aulas.some((d) => datas.has(d))) { choque = `${e2.nome_turma} — ${b.uc_nome}`; break; }
+      }
+      if (choque) break;
+    }
+  }
+  const alerta = !profId ? "⚠ Sem professor: retirado manualmente."
+    : choque ? `⚠ Prof. ${nome} também está em ${choque} no mesmo dia e horário.`
+    : cand?.conflito ? `⚠ Prof. ${nome} já tem aula gravada neste horário em outra turma.`
+    : !cand ? `Prof. ${nome} escolhido manualmente — habilitação não cadastrada para esta UC.`
+    : !cand.disponivel ? `Prof. ${nome} sem disponibilidade cadastrada neste horário. Verificar.`
+    : null;
+
+  const novaAloc: Alocacao = {
+    ...a, professor_id: profId, professor_nome: nome, travado: !!profId, alerta,
+    justificativa: profId ? `Planejamento em lote — Prof. ${nome} (${tipo}), escolhido manualmente.` : "Sem professor (retirado manualmente).",
+  };
+  const eventosNovos = prop.eventos.map((e) => e.evento_id !== eventoId ? e
+    : { ...e, alocacoes: e.alocacoes.map((x) => (x.uc_id === ucId ? novaAloc : x)) });
+
+  // Lista de UCs sem professor
+  let sem = prop.sem_professor.filter((x) => !(x.evento_id === eventoId && x.uc_id === ucId));
+  if (!profId && n > 0) {
+    sem = [...sem, { evento_id: eventoId, nome_turma: ev.nome_turma, uc_id: ucId, uc_nome: a.uc_nome, aulas: n, horas,
+                     motivo: "Retirado manualmente.", habilitados: a.candidatos.map((c) => c.nome).slice(0, 8) }];
+  }
+
+  // Carga por professor (o pico semanal é atualizado ao recalcular)
+  let profs = prop.professores.map((p) => ({ ...p }));
+  if (antigo) {
+    const p = profs.find((x) => x.professor_id === antigo);
+    if (p) { p.horas_lote = Math.round((p.horas_lote - horas) * 10) / 10; p.ucs -= 1; }
+  }
+  if (profId) {
+    let p = profs.find((x) => x.professor_id === profId);
+    if (!p) {
+      p = { professor_id: profId, nome: nome ?? "", tipo, horas_contratadas: outro?.horas_contratadas ?? 0,
+            horas_lote: 0, ucs: 0, pico_semanal: 0, regencia_atual: 0 };
+      profs.push(p);
+    }
+    p.horas_lote = Math.round((p.horas_lote + horas) * 10) / 10;
+    p.ucs += 1;
+  }
+  profs = profs.filter((p) => p.ucs > 0).sort((x, y) => y.horas_lote - x.horas_lote);
+
+  const cobertasDelta = (profId ? 1 : 0) - (antigo ? 1 : 0);
+  return {
+    ...prop,
+    eventos: eventosNovos,
+    sem_professor: sem,
+    professores: profs,
+    resumo: {
+      ...prop.resumo,
+      cobertas: prop.resumo.cobertas + (n > 0 ? cobertasDelta : 0),
+      aulas_cobertas: prop.resumo.aulas_cobertas + cobertasDelta * n,
+      horas_sem_professor: Math.round(sem.reduce((t, x) => t + x.horas, 0) * 10) / 10,
+    },
+  };
 }

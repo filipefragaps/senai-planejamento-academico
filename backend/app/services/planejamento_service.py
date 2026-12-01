@@ -688,6 +688,16 @@ async def gerar_planejamento(
                 faltando -= 1
             alocacao.datas_aulas.sort()
 
+    # 5b. Pré-requisitos: a dependente só começa depois da última aula do pré-requisito
+    from app.services.prerequisitos import ajustar_datas_por_prerequisito
+    _datas_pre = {a.uc_id: list(a.datas_aulas) for a in alocacoes if a.datas_aulas}
+    for _msg in await ajustar_datas_por_prerequisito(
+            db, _datas_pre, modo_superior, {a.uc_id: a.uc_nome for a in alocacoes}):
+        conflitos.append({"motivo": _msg, "tipo": "pre_requisito"})
+    for a in alocacoes:
+        if a.uc_id in _datas_pre:
+            a.datas_aulas = sorted(_datas_pre[a.uc_id])
+
     # 6. Calcular regência projetada
     regencia_projetada = []
     alertas_regencia = []

@@ -59,6 +59,7 @@ async def _aplicar_migracoes(engine) -> None:
         "ALTER TABLE professores ADD COLUMN coordenador BOOLEAN DEFAULT false",
         "ALTER TABLE diario_aulas ADD COLUMN origem VARCHAR(20) DEFAULT 'presencial'",
         "ALTER TABLE contratos_virtuais ALTER COLUMN cpf DROP NOT NULL",
+        "ALTER TABLE unidades_curriculares ADD COLUMN pre_requisitos JSON",
         """CREATE TABLE IF NOT EXISTS gp_balances_mensais (
             id SERIAL PRIMARY KEY,
             matricula VARCHAR(50) NOT NULL,

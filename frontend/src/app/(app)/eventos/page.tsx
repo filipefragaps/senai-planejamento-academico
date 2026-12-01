@@ -1168,7 +1168,11 @@ export default function EventosPage() {
         eventoSelecionado!.id,
         moduloSelecionado ?? undefined
       );
-      setUcsOrdenadas(lista);
+      // Modalidade 31 (Habilitação Técnica): UCs EaD já entram como "não agendar"
+      const mod31 = [eventoSelecionado!.tipo_modalidade, eventoSelecionado!.tipo_curso]
+        .some((t) => (t || "").trim().startsWith("31"));
+      const ehEad = (t?: string) => /EAD|DIST[AÂ]NCIA/i.test(t || "");
+      setUcsOrdenadas(mod31 ? lista.map((u) => (ehEad(u.tipo) ? { ...u, nao_agendar: true } : u)) : lista);
       return lista;
     },
     // Dispara quando: módulo selecionado, OU confirmado que não há módulos

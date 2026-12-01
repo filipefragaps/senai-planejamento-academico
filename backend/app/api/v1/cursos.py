@@ -27,7 +27,28 @@ def _uc_dict(uc: UnidadeCurricular) -> dict:
         "modulo_etapa": uc.modulo_etapa,
         "sequencia": uc.sequencia,
         "carga_horaria": uc.carga_horaria,
+        "pre_requisitos": uc.pre_requisitos or [],
     }
+
+
+async def _validar_prerequisitos(db: AsyncSession, curso_id: int, uc_id: int | None, ids: list[int] | None) -> list[int]:
+    """Pré-requisitos: UCs do mesmo curso, sem a própria UC e sem dependência circular."""
+    from app.services.prerequisitos import mapa_prerequisitos, tem_ciclo
+
+    ids = list(dict.fromkeys(int(i) for i in (ids or [])))
+    if uc_id is not None and uc_id in ids:
+        raise HTTPException(status_code=400, detail="Uma UC não pode ser pré-requisito dela mesma")
+    res = await db.execute(select(UnidadeCurricular).where(UnidadeCurricular.curso_id == curso_id))
+    ucs = res.scalars().all()
+    do_curso = {u.id for u in ucs}
+    if any(i not in do_curso for i in ids):
+        raise HTTPException(status_code=400, detail="Pré-requisito precisa ser uma UC do mesmo curso")
+    if uc_id is not None:
+        pre = mapa_prerequisitos(ucs)
+        pre[uc_id] = set(ids)
+        if tem_ciclo(pre):
+            raise HTTPException(status_code=400, detail="Pré-requisito circular: uma UC acabaria dependendo dela mesma")
+    return ids
 
 
 @router.get("/", response_model=list[CursoOut])
@@ -247,6 +268,7 @@ async def criar_uc(
         modulo_etapa=data.modulo_etapa or None,
         sequencia=seq,
         carga_horaria=data.carga_horaria,
+        pre_requisitos=await _validar_prerequisitos(db, curso_id, None, data.pre_requisitos) or None,
     )
     db.add(uc)
     await db.commit()
@@ -286,6 +308,9 @@ async def atualizar_uc(
         if check.scalar_one_or_none():
             raise HTTPException(status_code=400, detail="Código UC já existe neste curso")
 
+    if "pre_requisitos" in updates:
+        updates["pre_requisitos"] = await _validar_prerequisitos(db, curso_id, uc_id, updates["pre_requisitos"]) or None
+
     for campo, valor in updates.items():
         setattr(uc, campo, valor)
 
@@ -310,6 +335,10 @@ async def deletar_uc(
     uc = res.scalar_one_or_none()
     if not uc:
         raise HTTPException(status_code=404, detail="UC não encontrada")
+    res_dep = await db.execute(select(UnidadeCurricular).where(UnidadeCurricular.curso_id == curso_id))
+    for outra in res_dep.scalars().all():
+        if outra.pre_requisitos and uc_id in outra.pre_requisitos:
+            outra.pre_requisitos = [i for i in outra.pre_requisitos if i != uc_id] or None
     await db.delete(uc)
     await db.commit()
 

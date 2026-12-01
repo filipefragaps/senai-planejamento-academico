@@ -45,6 +45,7 @@ class UCCreate(BaseModel):
     modulo_etapa: str | None = None
     sequencia: int | None = None
     carga_horaria: int = 0
+    pre_requisitos: list[int] | None = None
 
 
 class UCUpdate(BaseModel):
@@ -54,6 +55,7 @@ class UCUpdate(BaseModel):
     modulo_etapa: str | None = None
     sequencia: int | None = None
     carga_horaria: int | None = None
+    pre_requisitos: list[int] | None = None
 
 
 class UCReorderItem(BaseModel):
@@ -71,5 +73,6 @@ class UCOut(BaseModel):
     modulo_etapa: str | None
     sequencia: int | None
     carga_horaria: int
+    pre_requisitos: list[int] | None = None
 
     model_config = {"from_attributes": True}

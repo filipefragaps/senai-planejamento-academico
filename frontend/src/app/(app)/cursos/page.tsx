@@ -72,7 +72,7 @@ interface Curso {
 interface UC {
   id: number; curso_id: number; codigo_uc: string; nome: string;
   tipo: string; modulo_etapa: string | null; sequencia: number | null;
-  carga_horaria: number;
+  carga_horaria: number; pre_requisitos?: number[];
 }
 
 const FORM_VAZIO_CURSO = {
@@ -82,7 +82,7 @@ const FORM_VAZIO_CURSO = {
 
 const FORM_VAZIO_UC = {
   nome: "", codigo_uc: "", tipo: "Presencial",
-  modulo_etapa: "", novoModulo: "", carga_horaria: 0,
+  modulo_etapa: "", novoModulo: "", carga_horaria: 0, pre_requisitos: [] as number[],
 };
 
 // ── Componente principal ──────────────────────────────────────────────────────
@@ -334,6 +334,7 @@ export default function CursosPage() {
       modulo_etapa: uc.modulo_etapa || "",
       novoModulo: "",
       carga_horaria: uc.carga_horaria,
+      pre_requisitos: uc.pre_requisitos ?? [],
     });
   }
 
@@ -345,6 +346,7 @@ export default function CursosPage() {
       tipo: formUc.tipo,
       modulo_etapa: moduloFinal,
       carga_horaria: formUc.carga_horaria,
+      pre_requisitos: formUc.pre_requisitos ?? [],
     };
     if (ucEditId === "new") {
       criarUc.mutate(payload);
@@ -746,6 +748,7 @@ export default function CursosPage() {
                       onMoverNaLista={(uc, dir) => moverUcNoModulo(uc, dir, items)}
                       onMoverParaModulo={moverUcParaModulo}
                       onAdicionarUc={() => abrirFormUc(modulo)}
+                      todasUcs={ucs}
                     />
                   ))}
 
@@ -753,6 +756,8 @@ export default function CursosPage() {
                   {ucEditId === "new" && ucModuloNovo && !grupos.find(([m]) => m === ucModuloNovo) && (
                     <UCFormInline
                       modulosExistentes={modulosExistentes}
+                      todasUcs={ucs}
+                      ucAtualId={null}
                       formUc={formUc}
                       setFormUc={setFormUc}
                       ucPending={ucPending}
@@ -783,14 +788,14 @@ export default function CursosPage() {
 
 // ── Sub-componentes ────────────────────────────────────────────────────────────
 
-interface UC { id: number; curso_id: number; codigo_uc: string; nome: string; tipo: string; modulo_etapa: string | null; sequencia: number | null; carga_horaria: number; }
+interface UC { id: number; curso_id: number; codigo_uc: string; nome: string; tipo: string; modulo_etapa: string | null; sequencia: number | null; carga_horaria: number; pre_requisitos?: number[]; }
 
 function ModuloSection({
   modulo, items, modulosExistentes, ucEditId, formUc, setFormUc, ucPending,
   onAbrirEdicao, onSalvarUc, onCancelarUc, onDeletar, onMoverNaLista, onMoverParaModulo, onAdicionarUc,
-  marcadas, onAlternarMarcada, onMarcarModulo,
+  marcadas, onAlternarMarcada, onMarcarModulo, todasUcs,
 }: {
-  modulo: string; items: UC[]; modulosExistentes: string[];
+  modulo: string; items: UC[]; modulosExistentes: string[]; todasUcs: UC[];
   marcadas: Set<number>; onAlternarMarcada: (id: number) => void; onMarcarModulo: (marcar: boolean) => void;
   ucEditId: number | "new" | null; formUc: any; setFormUc: any; ucPending: boolean;
   onAbrirEdicao: (uc: UC) => void;
@@ -822,6 +827,8 @@ function ModuloSection({
             {ucEditId === uc.id ? (
               <UCFormInline
                 modulosExistentes={modulosExistentes}
+                todasUcs={todasUcs}
+                ucAtualId={uc.id}
                 formUc={formUc}
                 setFormUc={setFormUc}
                 ucPending={ucPending}
@@ -833,6 +840,7 @@ function ModuloSection({
                 marcada={marcadas.has(uc.id)}
                 onMarcar={() => onAlternarMarcada(uc.id)}
                 uc={uc}
+                nomesPre={(uc.pre_requisitos ?? []).map((id) => todasUcs.find((x) => x.id === id)?.nome).filter(Boolean) as string[]}
                 idx={idx}
                 total={items.length}
                 modulosExistentes={modulosExistentes}
@@ -850,6 +858,8 @@ function ModuloSection({
         {ucEditId === "new" && formUc.modulo_etapa === (modulo === "Etapa Única" ? "" : modulo) && (
           <UCFormInline
             modulosExistentes={modulosExistentes}
+            todasUcs={todasUcs}
+            ucAtualId={null}
             formUc={formUc}
             setFormUc={setFormUc}
             ucPending={ucPending}
@@ -862,8 +872,8 @@ function ModuloSection({
   );
 }
 
-function UCRow({ uc, idx, total, modulosExistentes, moduloAtual, onEditar, onDeletar, onMover, onMoverParaModulo, marcada, onMarcar }: {
-  uc: UC; idx: number; total: number; modulosExistentes: string[]; moduloAtual: string;
+function UCRow({ uc, nomesPre, idx, total, modulosExistentes, moduloAtual, onEditar, onDeletar, onMover, onMoverParaModulo, marcada, onMarcar }: {
+  uc: UC; nomesPre: string[]; idx: number; total: number; modulosExistentes: string[]; moduloAtual: string;
   marcada: boolean; onMarcar: () => void;
   onEditar: () => void; onDeletar: () => void;
   onMover: (dir: "up" | "down") => void;
@@ -886,6 +896,11 @@ function UCRow({ uc, idx, total, modulosExistentes, moduloAtual, onEditar, onDel
       <span className="text-xs font-mono text-gray-400 w-14 shrink-0">{uc.codigo_uc}</span>
       <div className="flex-1 min-w-0">
         <p className="text-sm text-gray-800 leading-tight break-words">{uc.nome}</p>
+        {nomesPre.length > 0 && (
+          <p className="text-[10px] text-amber-700 leading-tight mt-0.5" title="Só começa depois que estas UCs forem concluídas">
+            após: {nomesPre.join(", ")}
+          </p>
+        )}
       </div>
       <div className="flex items-center gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
         {/* Mover para outro módulo */}
@@ -920,8 +935,8 @@ function UCRow({ uc, idx, total, modulosExistentes, moduloAtual, onEditar, onDel
   );
 }
 
-function UCFormInline({ modulosExistentes, formUc, setFormUc, ucPending, onSalvar, onCancelar }: {
-  modulosExistentes: string[]; formUc: any; setFormUc: any; ucPending: boolean;
+function UCFormInline({ modulosExistentes, todasUcs, ucAtualId, formUc, setFormUc, ucPending, onSalvar, onCancelar }: {
+  modulosExistentes: string[]; todasUcs: UC[]; ucAtualId: number | null; formUc: any; setFormUc: any; ucPending: boolean;
   onSalvar: () => void; onCancelar: () => void;
 }) {
   const [novoModuloMode, setNovoModuloMode] = useState(false);
@@ -993,6 +1008,11 @@ function UCFormInline({ modulosExistentes, formUc, setFormUc, ucPending, onSalva
           )}
         </div>
       </div>
+      <PreRequisitosPicker
+        opcoes={todasUcs.filter((u) => u.id !== ucAtualId && !/ead/i.test(u.tipo || ""))}
+        valor={formUc.pre_requisitos ?? []}
+        onChange={(v) => setFormUc({ ...formUc, pre_requisitos: v })}
+      />
       <div className="flex justify-end gap-2 pt-1">
         <button onClick={onCancelar} className="btn-secondary text-xs py-1.5 px-3">Cancelar</button>
         <button onClick={onSalvar} disabled={ucPending || !formUc.nome || (novoModuloMode && !formUc.novoModulo?.trim())}
@@ -1001,6 +1021,50 @@ function UCFormInline({ modulosExistentes, formUc, setFormUc, ucPending, onSalva
           Salvar UC
         </button>
       </div>
+    </div>
+  );
+}
+
+
+function PreRequisitosPicker({ opcoes, valor, onChange }: {
+  opcoes: UC[]; valor: number[]; onChange: (v: number[]) => void;
+}) {
+  const [aberto, setAberto] = useState(valor.length > 0);
+  const nomes = valor.map((id) => opcoes.find((u) => u.id === id)?.nome).filter(Boolean);
+  const grupos = new Map<string, UC[]>();
+  for (const u of opcoes) {
+    const m = u.modulo_etapa || "Etapa Única";
+    grupos.set(m, [...(grupos.get(m) ?? []), u]);
+  }
+  return (
+    <div className="rounded border border-amber-200 bg-white">
+      <button type="button" onClick={() => setAberto(!aberto)}
+              className="flex w-full items-center justify-between px-2 py-1.5 text-left text-[11px]">
+        <span className="font-medium text-amber-800">
+          Pré-requisitos{valor.length ? ` (${valor.length})` : ""}
+          <span className="ml-1 font-normal text-gray-500">
+            {nomes.length ? "— só começa após: " + nomes.join(", ") : "— nenhum (pode começar a qualquer momento)"}
+          </span>
+        </span>
+        <span className="text-gray-400">{aberto ? "▲" : "▼"}</span>
+      </button>
+      {aberto && (
+        <div className="max-h-48 overflow-y-auto border-t px-2 py-1.5 space-y-1.5">
+          {opcoes.length === 0 && <p className="text-[11px] text-gray-400">Nenhuma outra UC presencial neste curso.</p>}
+          {[...grupos.entries()].map(([m, us]) => (
+            <div key={m}>
+              <p className="text-[10px] font-semibold uppercase text-gray-400">{m}</p>
+              {us.map((u) => (
+                <label key={u.id} className="flex items-center gap-1.5 text-[11px] text-gray-700">
+                  <input type="checkbox" checked={valor.includes(u.id)}
+                         onChange={(e) => onChange(e.target.checked ? [...valor, u.id] : valor.filter((x) => x !== u.id))} />
+                  {u.nome} <span className="text-gray-400">· {u.carga_horaria}h</span>
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

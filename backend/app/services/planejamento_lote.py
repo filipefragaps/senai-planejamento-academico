@@ -33,6 +33,7 @@ from app.models.evento import Evento
 from app.models.professor import Professor
 from app.models.unidade_curricular import UnidadeCurricular
 from app.services.planejamento_service import _candidatos_uc, _horas_aula, gerar_planejamento
+from app.services.prerequisitos import mapa_prerequisitos, ordenar_topologico, violacoes
 from app.services.regencia import _TIPOS_MENSALISTA, calcular_regencia_professor
 
 _PESO_COBERTURA = 100_000   # por aula coberta: domina todo o resto
@@ -74,10 +75,23 @@ async def dias_do_evento(evento: Evento, db: AsyncSession) -> list[int]:
     return sorted({row[0].weekday() for row in res.all() if row[0]})
 
 
+def eh_modalidade_31(*tipos: str | None) -> bool:
+    """31 - Habilitação Técnica (presencial)."""
+    return any((t or "").strip().startswith("31") for t in tipos)
+
+
+def eh_uc_ead(uc: UnidadeCurricular) -> bool:
+    t = (uc.tipo or "").upper().replace("Ê", "E")
+    return "EAD" in t or "DISTANCIA" in t or "DISTÂNCIA" in t
+
+
 def montar_ucs_evento(evento: Evento, ucs: list[UnidadeCurricular], data_inicio: str | None,
                       modo_superior: bool, dias: list[int] | None = None) -> list[dict]:
     """Mesma montagem da tela de planejamento (ucsParaPlanejar)."""
     ucs = sorted(ucs, key=lambda u: (u.sequencia if u.sequencia is not None else 999, u.id))
+    # Pré-requisito sempre antes da dependente
+    por_id = {u.id: u for u in ucs}
+    ucs = [por_id[i] for i in ordenar_topologico([u.id for u in ucs], mapa_prerequisitos(ucs))]
     if not modo_superior:
         return [
             {"uc_id": u.id, "ordem": i + 1, "data_inicio": data_inicio if i == 0 and data_inicio else None}
@@ -226,6 +240,7 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
     from app.api.v1.planejamento import _resolver_curso_id
 
     ucs_por_curso: dict[int, list[UnidadeCurricular]] = {}
+    tipo_curso: dict[int, str | None] = {}
     trava_de = {(t["evento_id"], t["uc_id"]): t["professor_id"] for t in travas if t.get("professor_id")}
 
     # ── 1. Datas de cada evento (mesma regra do planejamento por evento) ─────────
@@ -247,6 +262,13 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
             ucs_por_curso[cid] = list(res_ucs.scalars().all())
         modulo = cfg.get("modulo")
         ucs_ev = [u for u in ucs_por_curso[cid] if not modulo or (u.modulo_etapa or "") == modulo]
+        # Modalidade 31: UCs EaD não entram no planejamento (sem datas, sem professor)
+        ucs_ead: list[UnidadeCurricular] = []
+        if cid not in tipo_curso:
+            tipo_curso[cid] = (await db.execute(select(Curso.tipo).where(Curso.id == cid))).scalar_one_or_none()
+        if eh_modalidade_31(ev.tipo_modalidade, tipo_curso[cid]):
+            ucs_ead = [u for u in ucs_ev if eh_uc_ead(u)]
+            ucs_ev = [u for u in ucs_ev if not eh_uc_ead(u)]
         if not ucs_ev:
             erros.append({"evento_id": ev.id, "erro": f"Nenhuma UC na etapa {modulo or '(todas)'}"})
             continue
@@ -279,8 +301,16 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
                 continue
             alocs = r.alocacoes
         eventos_out[ev.id] = {"evento_id": ev.id, "nome_turma": ev.nome_turma, "modulo": modulo,
-                              "motor": motor, "alocacoes": []}
+                              "motor": motor, "alocacoes": [],
+                              "ead_fora": [{"uc_id": u.id, "uc_nome": u.nome, "carga_horaria": u.carga_horaria or 0}
+                                           for u in ucs_ead]}
         uc_map = {u.id: u for u in ucs_ev}
+        # Conferência: pré-requisito concluído antes da dependente (o gerador já ajusta;
+        # no Ensino Superior, com dia fixo por UC, só avisa)
+        _datas = {a.uc_id: list(a.datas_aulas) for a in alocs if a.uc_id in uc_map and a.datas_aulas}
+        for r, dep in violacoes(_datas, {d: rs & set(_datas) for d, rs in mapa_prerequisitos(ucs_ev).items()}):
+            avisos.append({"evento_id": ev.id, "aviso": f"{uc_map[dep].nome} começa antes de concluir o "
+                                                       f"pré-requisito {uc_map[r].nome}."})
         for a in alocs:
             if a.uc_id not in uc_map:
                 continue
@@ -494,6 +524,9 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
                  "conflito": choca_com_gravadas(c["professor"].id, it)}
                 for c in sorted(it["candidatos"].values(), key=lambda c: -c["score"])
             ],
+            "horas": round(n * it["horas_aula"], 1),
+            "pre_requisitos": [x.nome for x in ucs_por_curso.get(uc.curso_id, [])
+                               if x.id in set(uc.pre_requisitos or [])],
             "primeira_aula": min(it["datas"]).isoformat() if it["datas"] else None,
             "ultima_aula": max(it["datas"]).isoformat() if it["datas"] else None,
         })

@@ -1736,6 +1736,13 @@ async def gerar_otimizado(
             used_dates.add(rem_date)
             fill_budget[uid] -= 1
 
+    # Pré-requisitos: a dependente só começa depois da última aula do pré-requisito
+    # (troca datas entre as duas; nenhum dia do evento fica vago)
+    from app.services.prerequisitos import ajustar_datas_por_prerequisito
+    for _msg in await ajustar_datas_por_prerequisito(
+            db, new_dates_map, body.modo_superior, {ud["uc"].id: ud["uc"].nome for ud in ucs_datas_solver}):
+        alertas_solver.setdefault(-1, _msg)
+
     for ud in ucs_datas_solver:
         ud["datas"] = sorted(new_dates_map[ud["uc"].id])
 

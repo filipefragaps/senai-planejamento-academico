@@ -1,4 +1,4 @@
-from sqlalchemy import String, Integer, ForeignKey, UniqueConstraint
+from sqlalchemy import JSON, String, Integer, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
@@ -17,5 +17,7 @@ class UnidadeCurricular(Base):
     modulo_etapa: Mapped[str | None] = mapped_column(String(50))          # BÁSICO | ESPECÍFICO I | II | III
     sequencia: Mapped[int | None] = mapped_column(Integer)                # UC (nº dentro do módulo)
     carga_horaria: Mapped[int] = mapped_column(Integer, default=0)        # horas da UC
+    # IDs de UCs do mesmo curso que precisam terminar antes desta começar
+    pre_requisitos: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     curso: Mapped["Curso"] = relationship("Curso", back_populates="unidades_curriculares")
