@@ -10,6 +10,7 @@ import { CronogramaTable, AulaRow } from "@/components/cronograma-table";
 import { AulaEditDrawer } from "@/components/aula-edit-drawer";
 import { AulaManualModal } from "@/components/aula-manual-modal";
 import { PlanejamentoModal, UCParaPlanejar } from "@/components/planejamento-modal";
+import { SeducPlanejamento } from "@/components/seduc-planejamento";
 import { OtimizacaoGlobalModal } from "@/components/otimizacao-global-modal";
 import { UcsSemProfessorModal } from "@/components/ucs-sem-professor-modal";
 import { ConfirmSenhaModal } from "@/components/confirm-senha-modal";
@@ -1116,7 +1117,6 @@ export default function EventosPage() {
   const [sabadosFic, setSabadosFic] = useState<Record<string, boolean>>({});
   const [posDataPrimeiro, setPosDataPrimeiro] = useState("");
   const [modoDistribuido, setModoDistribuido] = useState(false);
-  const [seducSlots, setSeducSlots] = useState<Record<number, { data: string; hora_inicio: string; hora_fim: string }>>({});
   const [grupoFiltro, setGrupoFiltro] = useState<GrupoModalidade | null>(null);
 
   // ── Calendário state ────────────────────────────────────────────────────────
@@ -1205,7 +1205,6 @@ export default function EventosPage() {
     setSabadosEad({});
     setSabadosFic({});
     setPosDataPrimeiro("");
-    setSeducSlots({});
   }, [eventoSelecionado?.id]);
 
   // ── Mutations ──────────────────────────────────────────────────────────────
@@ -2135,7 +2134,7 @@ export default function EventosPage() {
                             {!agendaEditando ? (
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-3 flex-wrap">
-                                  {semDias ? (
+                                  {semDias && getGrupoModalidade(eventoSelecionado?.tipo_curso || eventoSelecionado?.tipo_modalidade) !== "seduc" ? (
                                     <span className="text-amber-800 font-medium">
                                       ⚠ Dias da semana não configurados — o planejamento automático não funcionará.
                                     </span>
@@ -2493,84 +2492,24 @@ export default function EventosPage() {
                           );
                         }
 
-                        // ── SEDUC (35) — Agendamento hora-a-hora ──────────────
-                        if (grupo === "seduc") {
-                          const ucsSeduc = ucsOrdenadas.filter((u) => !u.nao_agendar);
-                          const slotsDefinidos = ucsSeduc.filter((u) => seducSlots[u.id]?.data).length;
+                        // ── SEDUC (35) — 2 dias/semana, N aulas de M min, sem horário vago ──
+                        if (grupo === "seduc" && eventoSelecionado) {
                           return (
-                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3">
-                              <div>
-                                <p className="text-xs font-semibold text-amber-800">Agendamento SEDUC — Hora-a-hora</p>
-                                <p className="text-[10px] text-amber-600 mt-0.5">
-                                  Atribua data e horário específicos a cada UC. O mesmo dia pode ter múltiplas UCs em horários diferentes.
-                                </p>
-                              </div>
-                              {ucsSeduc.length === 0 ? (
-                                <p className="text-xs text-amber-600">Nenhuma UC disponível para agendamento.</p>
-                              ) : (
-                                <>
-                                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                                    {ucsSeduc.map((uc, idx) => {
-                                      const slot = seducSlots[uc.id] ?? { data: "", hora_inicio: "08:00", hora_fim: "09:00" };
-                                      return (
-                                        <div key={uc.id} className="rounded border border-amber-200 bg-white p-2 space-y-1.5">
-                                          <div className="flex items-center gap-1.5">
-                                            <span className="text-[10px] font-mono text-amber-500 shrink-0 w-4 text-right">{idx + 1}.</span>
-                                            <p className="text-[11px] font-medium text-gray-800 truncate flex-1">{uc.nome}</p>
-                                            <span className="text-[10px] text-amber-600 shrink-0">{uc.carga_horaria}h</span>
-                                          </div>
-                                          <div className="flex items-center gap-2 flex-wrap pl-5">
-                                            <input
-                                              type="date"
-                                              value={slot.data}
-                                              min={dataInicio || undefined}
-                                              max={dataFim || undefined}
-                                              onChange={(e) => setSeducSlots((prev) => ({
-                                                ...prev,
-                                                [uc.id]: { ...slot, data: e.target.value },
-                                              }))}
-                                              className="input text-[11px] py-0.5 px-1"
-                                            />
-                                            <input
-                                              type="time"
-                                              value={slot.hora_inicio}
-                                              step="60"
-                                              onChange={(e) => setSeducSlots((prev) => ({
-                                                ...prev,
-                                                [uc.id]: { ...slot, hora_inicio: e.target.value },
-                                              }))}
-                                              className="input text-[11px] py-0.5 px-1 w-22"
-                                            />
-                                            <span className="text-gray-400 text-[10px]">até</span>
-                                            <input
-                                              type="time"
-                                              value={slot.hora_fim}
-                                              step="60"
-                                              onChange={(e) => setSeducSlots((prev) => ({
-                                                ...prev,
-                                                [uc.id]: { ...slot, hora_fim: e.target.value },
-                                              }))}
-                                              className="input text-[11px] py-0.5 px-1 w-22"
-                                            />
-                                            {slot.data && (
-                                              <span className="text-[10px] text-amber-700 font-medium">
-                                                {new Date(slot.data + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                  <p className="text-[11px] text-amber-700 font-medium">
-                                    {slotsDefinidos} de {ucsSeduc.length} UCs com data atribuída
-                                    {slotsDefinidos === ucsSeduc.length && ucsSeduc.length > 0 && (
-                                      <span className="text-green-600 ml-2">✓ Todas agendadas</span>
-                                    )}
-                                  </p>
-                                </>
-                              )}
-                            </div>
+                            <SeducPlanejamento
+                              key={`${eventoSelecionado.id}-${moduloSelecionado ?? ""}`}
+                              eventoId={eventoSelecionado.id}
+                              eventoNome={eventoSelecionado.nome_turma}
+                              ucs={ucsOrdenadas}
+                              dataInicioPadrao={moduloDataInicio}
+                              horarioPadrao={eventoSelecionado.horario_inicio ?? null}
+                              diasEvento={eventoSelecionado.dias_semana ?? []}
+                              onConfirmado={() => {
+                                qc.invalidateQueries({ queryKey: ["cronograma", eventoSelecionado.id] });
+                                qc.invalidateQueries({ queryKey: ["regencia-projetada", eventoSelecionado.id] });
+                                qc.invalidateQueries({ queryKey: ["planejamento-snapshot", eventoSelecionado.id] });
+                                setAbaAtiva("cronograma");
+                              }}
+                            />
                           );
                         }
 
@@ -2762,14 +2701,14 @@ export default function EventosPage() {
                                             Reverter
                                           </button>
                                         )}
-                                        <button
+                                        {getGrupoModalidade(eventoSelecionado?.tipo_curso || eventoSelecionado?.tipo_modalidade) !== "seduc" && <button
                                           onClick={() => setGerarAberto(true)}
                                           disabled={gerarBloqueado}
                                           className="btn-primary flex items-center gap-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                                         >
                                           <RefreshCw className="h-4 w-4" />
                                           Gerar Planejamento
-                                        </button>
+                                        </button>}
                                       </div>
                                     </div>
                                   );

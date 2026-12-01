@@ -1890,6 +1890,43 @@ async def gerar(
     }
 
 
+class UCSeducCfg(BaseModel):
+    uc_id: int
+    dia: int = 1          # 1 = Dia 1, 2 = Dia 2
+    aulas_dia: int = 1
+
+
+class GerarSeducRequest(BaseModel):
+    data_inicio: Optional[str] = None
+    dia1: int
+    dia2: int
+    aulas_por_dia: int = 6
+    minutos_aula: int = 50
+    horario_inicio: Optional[str] = None
+    professor_dia1: Optional[int] = None
+    professor_dia2: Optional[int] = None
+    ucs: list[UCSeducCfg]
+
+
+@router.post("/gerar-seduc/{evento_id}")
+async def gerar_seduc(
+    evento_id: int,
+    body: GerarSeducRequest,
+    db: AsyncSession = Depends(get_db),
+    _=Depends(get_current_user),
+):
+    """Proposta SEDUC (2 dias/semana, N aulas de M min por dia, sem horário vago). Não grava."""
+    from app.services.planejamento_seduc import gerar_planejamento_seduc
+
+    evento = (await db.execute(select(Evento).where(Evento.id == evento_id))).scalar_one_or_none()
+    if not evento:
+        raise HTTPException(status_code=404, detail="Evento não encontrado")
+    try:
+        return await gerar_planejamento_seduc(db, evento, body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
 @router.post("/confirmar/{evento_id}")
 async def confirmar(
     evento_id: int,

@@ -8,7 +8,7 @@ Algoritmo greedy com scoring:
 """
 import math
 import random
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -832,9 +832,16 @@ async def confirmar_planejamento(
         uc_id = aloc.get("uc_id")
         etapa = aloc.get("etapa")
         datas = aloc.get("datas_aulas", [])
+        # SEDUC: cada sessão tem o seu horário; demais modalidades usam o horário do evento
+        sessoes = aloc.get("sessoes") or [
+            {"data": d, "inicio": None, "fim": None} for d in datas
+        ]
 
-        for d_raw in datas:
+        for sess in sessoes:
+            d_raw = sess["data"]
             d = d_raw if isinstance(d_raw, date) else date.fromisoformat(str(d_raw))
+            h_ini = time.fromisoformat(sess["inicio"]) if sess.get("inicio") else evento.horario_inicio
+            h_fim = time.fromisoformat(sess["fim"]) if sess.get("fim") else evento.horario_fim
 
             # Verifica duplicata (pode haver múltiplas aulas na mesma data/hora — usar first())
             res_ex = await db.execute(
@@ -842,7 +849,7 @@ async def confirmar_planejamento(
                     and_(
                         Aula.evento_id == evento_id,
                         Aula.data == d,
-                        Aula.horario_inicio == evento.horario_inicio,
+                        Aula.horario_inicio == h_ini,
                         Aula.unidade_curricular_id == uc_id,
                     )
                 )
@@ -862,8 +869,8 @@ async def confirmar_planejamento(
                 professor_id=prof_id,
                 unidade_curricular_id=uc_id,
                 data=d,
-                horario_inicio=evento.horario_inicio,
-                horario_fim=evento.horario_fim,
+                horario_inicio=h_ini,
+                horario_fim=h_fim,
                 etapa=etapa,
                 turno=turno,
                 numero_aula=numero_seq,
