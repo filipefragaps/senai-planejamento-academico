@@ -2267,49 +2267,8 @@ async def remanejo(
 
 
 # ── Otimização Global de Regência ─────────────────────────────────────────────
-
-class ConfirmarOtimizacaoRequest(BaseModel):
-    remanejamentos: list[dict]
-    ajustes_datas: list[dict] = []
-
-
-@router.get("/otimizar-global")
-async def preview_otimizacao_global(
-    incluir_rpa_pj: bool = False,
-    db: AsyncSession = Depends(get_db),
-    _=Depends(get_current_user),
-):
-    """
-    Analisa todos os eventos ativos e sugere remanejamentos de professores
-    para maximizar a regência dos Mensalistas (meta 70%).
-    Apenas UCs sem nenhuma aula Realizada são candidatas a reatribuição.
-    Prioridade: Mensalista > Horista > RPA/PJ (RPA/PJ só se incluir_rpa_pj=True).
-    NÃO salva nada — retorna apenas a proposta para revisão do coordenador.
-    """
-    import logging, traceback
-    from app.services.otimizacao_global_service import analisar_otimizacao_global
-    try:
-        return await analisar_otimizacao_global(db, incluir_rpa_pj=incluir_rpa_pj)
-    except Exception as e:
-        logging.error(f"[otimizar-global] {traceback.format_exc()}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/otimizar-global/confirmar")
-async def confirmar_otimizacao_global_endpoint(
-    body: ConfirmarOtimizacaoRequest,
-    db: AsyncSession = Depends(get_db),
-    _=Depends(get_current_user),
-):
-    """
-    Aplica os remanejamentos selecionados pelo coordenador:
-    atualiza professor_id nas aulas futuras das UCs remanejadas.
-    """
-    from app.services.otimizacao_global_service import confirmar_otimizacao_global
-    try:
-        return await confirmar_otimizacao_global(db, body.remanejamentos, body.ajustes_datas)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erro ao confirmar: {str(e)}")
+# Substituída pelo módulo /remanejamento (simulação persistente, relatório, dupla confirmação por senha,
+# ponto de restauração e histórico). As rotas antigas aplicavam mudanças sem essas proteções.
 
 
 class AtribuirUcRequest(BaseModel):

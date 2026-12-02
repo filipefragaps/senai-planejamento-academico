@@ -23,6 +23,9 @@ from app.models.nao_regencia import (
     NrCategoria, NrConfig, NrProjeto, NrVinculo, NrVinculoPeriodo, NrEntrega, NrApontamento, NrAfastamento,
     NrOutraAlocacao, NrAnexo, NrHistorico,
 )
+from app.models.remanejamento import (
+    RemanejamentoProposta, RemanejamentoConfirmacao, PontoRestauracao, RemanejamentoLog,
+)
 
 __all__ = [
     "Usuario",

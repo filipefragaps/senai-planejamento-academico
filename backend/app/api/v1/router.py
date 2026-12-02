@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, cursos, professores, eventos, aulas, importacao, dashboard, relatorios, ia, versoes, ofertas, planejamento, admin, usuarios, ambientes, contratos, pagamentos, diario, ponto, calendario, notificacoes, gestao_ponto, contrato_virtual, crm, nao_regencia, regencia_financeiro, planejamento_lote
+from app.api.v1 import auth, cursos, professores, eventos, aulas, importacao, dashboard, relatorios, ia, versoes, ofertas, planejamento, admin, usuarios, ambientes, contratos, pagamentos, diario, ponto, calendario, notificacoes, gestao_ponto, contrato_virtual, crm, nao_regencia, regencia_financeiro, planejamento_lote, remanejamento
 
 api_router = APIRouter()
 
@@ -30,3 +30,4 @@ api_router.include_router(crm.router)
 api_router.include_router(nao_regencia.router)
 api_router.include_router(regencia_financeiro.router)
 api_router.include_router(planejamento_lote.router)
+api_router.include_router(remanejamento.router)
