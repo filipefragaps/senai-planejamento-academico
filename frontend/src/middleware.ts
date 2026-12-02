@@ -6,8 +6,8 @@ const ROTAS_APENAS_ANONIMAS = ["/login"];
 
 const ALLOWED_ROUTES: Record<string, string[]> = {
   admin:       [], // empty = todas as rotas permitidas
-  coordenador: ["/cronograma", "/ofertas", "/professores", "/cursos", "/eventos", "/planejamento-lote", "/nao-regencia", "/ambientes", "/relatorios", "/ia", "/perfil", "/regencia", "/calendario", "/historico", "/dashboard"],
-  analista:    ["/cronograma", "/ofertas", "/professores", "/cursos", "/relatorios", "/perfil"],
+  coordenador: ["/cronograma", "/ofertas", "/professores", "/cursos", "/eventos", "/planejamento-lote", "/remanejamento", "/nao-regencia", "/ambientes", "/relatorios", "/ia", "/perfil", "/regencia", "/calendario", "/historico", "/dashboard"],
+  analista:    ["/cronograma", "/ofertas", "/professores", "/cursos", "/relatorios", "/remanejamento", "/perfil"],
   secretario:  ["/cronograma", "/cursos", "/ofertas", "/relatorios", "/perfil"],
   professor:   ["/cronograma", "/perfil"],
   atendente:   ["/ofertas", "/cursos", "/perfil"],

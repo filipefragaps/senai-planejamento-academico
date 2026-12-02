@@ -456,6 +456,8 @@ async def simular(db: AsyncSession, params: dict, hoje: Optional[date] = None) -
     for g in livres:
         vs = variantes[g.ev_id]
         cands_total: dict[int, str | None] = {}
+        nome_norm = _norm_uc(g.uc.nome)
+        habilitados = [pid for pid in u.profs if pid != g.prof_atual and nome_norm in u.habil.get(pid, {})]
         for k, v in enumerate(vs):
             slots = v[g.key]
             mesmas_datas = sorted(s.aula_id for s in slots) == sorted(s.aula_id for s in g.slots)
@@ -474,19 +476,16 @@ async def simular(db: AsyncSession, params: dict, hoje: Optional[date] = None) -
                     pendencias.append({"tipo": "trava_invalida", "bloqueante": False,
                                        "texto": f"{g.uc.nome} ({g.evento.nome_turma}): o docente escolhido não pode "
                                                 f"assumir ({pode(trava)}); mantido o cálculo automático."})
+            motivos = {pid: motivo_inelegivel(u, pid, g.uc, slots, params) for pid in habilitados}
             if k == 0:  # docentes habilitados e o que os impede (para o relatório e ajustes manuais)
-                for pid in u.profs:
-                    if pid != g.prof_atual and _norm_uc(g.uc.nome) in u.habil.get(pid, {}):
-                        cands_total[pid] = motivo_inelegivel(u, pid, g.uc, slots, params)
+                cands_total.update(motivos)
             if trava_ok:
                 if pode(trava) is None:
                     permitidos.append(trava)
             else:
                 if g.prof_atual is not None and pode(g.prof_atual) is None:
                     permitidos.append(g.prof_atual)
-                for pid in u.profs:
-                    if pid != g.prof_atual and _norm_uc(g.uc.nome) in u.habil.get(pid, {})                             and motivo_inelegivel(u, pid, g.uc, slots, params) is None:
-                        permitidos.append(pid)
+                permitidos.extend(pid for pid, mot in motivos.items() if mot is None)
             por_gk[(g.key, k)] = []
             for pid in permitidos:
                 lit = m.NewBoolVar(f"z_{g.ev_id}_{g.uc_id}_{pid}_{k}")

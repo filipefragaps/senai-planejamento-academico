@@ -249,10 +249,6 @@ export const planejamentoApi = {
     api.post(`/planejamento/eventos/${fromId}/transferir-aulas`, { destino_evento_id: destId }).then((r) => r.data),
   apagarPlanejamento: (eventoId: number, ucId?: number) =>
     api.delete(`/planejamento/apagar/${eventoId}`, { params: ucId != null ? { uc_id: ucId } : undefined }).then((r) => r.data),
-  otimizarGlobal: (incluirRpaPj = false) =>
-    api.get("/planejamento/otimizar-global", { params: { incluir_rpa_pj: incluirRpaPj } }).then((r) => r.data),
-  confirmarOtimizacaoGlobal: (remanejamentos: unknown[], ajustes_datas: unknown[] = []) =>
-    api.post("/planejamento/otimizar-global/confirmar", { remanejamentos, ajustes_datas }).then((r) => r.data),
   ucsSemProfessor: () => api.get("/planejamento/ucs-sem-professor").then((r) => r.data),
   atribuirUcSemProfessor: (evento_id: number, uc_id: number, professor_id: number) =>
     api.post("/planejamento/ucs-sem-professor/atribuir", { evento_id, uc_id, professor_id }).then((r) => r.data),

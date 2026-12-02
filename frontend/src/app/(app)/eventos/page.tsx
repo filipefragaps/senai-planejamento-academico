@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useRef, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { eventosApi, ofertasApi, planejamentoApi, cursosApi, importacaoApi } from "@/lib/api";
@@ -11,7 +12,6 @@ import { AulaEditDrawer } from "@/components/aula-edit-drawer";
 import { AulaManualModal } from "@/components/aula-manual-modal";
 import { PlanejamentoModal, UCParaPlanejar } from "@/components/planejamento-modal";
 import { SeducPlanejamento } from "@/components/seduc-planejamento";
-import { OtimizacaoGlobalModal } from "@/components/otimizacao-global-modal";
 import { UcsSemProfessorModal } from "@/components/ucs-sem-professor-modal";
 import { ConfirmSenhaModal } from "@/components/confirm-senha-modal";
 import { toast } from "sonner";
@@ -1090,7 +1090,6 @@ export default function EventosPage() {
   const [gerarAberto, setGerarAberto] = useState(false);
   const [reverterConfirm, setReverterConfirm] = useState(false);
   const [ofertaPickerAberto, setOfertaPickerAberto] = useState(false);
-  const [otimizacaoAberta, setOtimizacaoAberta] = useState(false);
   const [ucsSemProfAberta, setUcsSemProfAberta] = useState(false);
   const [ucsOrdenadas, setUcsOrdenadas] = useState<UCItem[]>([]);
   const [modoSuperior, setModoSuperior] = useState(false);
@@ -1653,14 +1652,14 @@ export default function EventosPage() {
                 Desfazer BD
               </button>
             )}
-            <button
-              onClick={() => setOtimizacaoAberta(true)}
+            <Link
+              href="/remanejamento"
               className="btn-secondary flex items-center gap-1.5"
-              title="Analisa todos os eventos e sugere remanejamentos para maximizar a regência"
+              title="Simula a reorganização das atividades futuras, com relatório antes/depois, dupla confirmação por senha e ponto de restauração"
             >
               <BarChart3 className="h-4 w-4" />
               Otimizar Regência
-            </button>
+            </Link>
             <button
               onClick={() => setUcsSemProfAberta(true)}
               className="btn-secondary flex items-center gap-1.5"
@@ -2974,13 +2973,6 @@ export default function EventosPage() {
         <OfertaPickerModal
           onClose={() => setOfertaPickerAberto(false)}
           onEventoCriado={handleEventoCriado}
-        />
-      )}
-
-      {otimizacaoAberta && (
-        <OtimizacaoGlobalModal
-          onClose={() => setOtimizacaoAberta(false)}
-          onConfirmado={() => qc.invalidateQueries({ queryKey: ["cronograma"] })}
         />
       )}
 

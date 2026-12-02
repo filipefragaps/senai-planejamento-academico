@@ -60,6 +60,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/ofertas",     label: "Eventos SENAI", icon: ClipboardList, perfis: ["admin", "coordenador", "analista", "secretario", "atendente", "consultor"] },
       { href: "/eventos",     label: "Planejamento",  icon: Calendar,      perfis: ["admin", "coordenador"] },
       { href: "/planejamento-lote", label: "Planejamento em lote", icon: Layers, perfis: ["admin", "coordenador"] },
+      { href: "/remanejamento", label: "Otimizar regência", icon: BarChart3, perfis: ["admin", "coordenador", "analista"] },
       { href: "/calendario",  label: "Calendário",    icon: CalendarDays,  perfis: ["admin", "coordenador"] },
     ],
   },
