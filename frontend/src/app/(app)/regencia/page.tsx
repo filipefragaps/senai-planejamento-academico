@@ -316,9 +316,16 @@ function ProfessorModal({ prof, defaultInicio, defaultFim, onClose, importarDiar
     staleTime: 60_000,
   });
 
+  // Mesmos professores retirados da média na lista de Regência
+  const excluirGeral = useMemo(() => {
+    try {
+      const ids = JSON.parse(localStorage.getItem("regencia-excluidos") || "[]") as number[];
+      return ids.sort((a, b) => a - b).join(",") || undefined;
+    } catch { return undefined; }
+  }, []);
   const { data: geralMensal = [] } = useQuery({
-    queryKey: ["regencia-mensal-geral", dataInicio, dataFim],
-    queryFn: () => professoresApi.regenciaMensal({ data_inicio: dataInicio, data_fim: dataFim }),
+    queryKey: ["regencia-mensal-geral", dataInicio, dataFim, excluirGeral],
+    queryFn: () => professoresApi.regenciaMensal({ data_inicio: dataInicio, data_fim: dataFim, excluir: excluirGeral }),
     staleTime: 120_000,
   });
 
@@ -1426,6 +1433,11 @@ export default function RegenciaPage() {
   }, []);
   const [profSelecionado, setProfSelecionado] = useState<any | null>(null);
   const [excluidos, setExcluidos] = useState<Set<number>>(new Set());
+  // Os retirados da média também saem do gráfico mensal (enviados ao backend)
+  const excluirParam = useMemo(
+    () => Array.from(excluidos).sort((x, y) => x - y).join(",") || undefined,
+    [excluidos],
+  );
 
   useEffect(() => {
     try {
@@ -1482,14 +1494,14 @@ export default function RegenciaPage() {
 
   const periodoMultiMes = !regInicio || !regFim || regInicio !== regFim;
   const { data: geralMensalReal = [] } = useQuery<{ mes: string; media_percentual: number; n_professores: number }[]>({
-    queryKey: ["regencia-mensal-real-pagina", regDataInicio, regDataFim],
-    queryFn: () => professoresApi.regenciaMensalReal({ data_inicio: regDataInicio, data_fim: regDataFim }),
+    queryKey: ["regencia-mensal-real-pagina", regDataInicio, regDataFim, excluirParam],
+    queryFn: () => professoresApi.regenciaMensalReal({ data_inicio: regDataInicio, data_fim: regDataFim, excluir: excluirParam }),
     enabled: periodoMultiMes,
     staleTime: 120_000,
   });
   const { data: geralMensalPlane = [] } = useQuery<{ mes: string; media_percentual: number; n_professores: number }[]>({
-    queryKey: ["regencia-mensal-geral-pagina", regDataInicio, regDataFim],
-    queryFn: () => professoresApi.regenciaMensal({ data_inicio: regDataInicio, data_fim: regDataFim }),
+    queryKey: ["regencia-mensal-geral-pagina", regDataInicio, regDataFim, excluirParam],
+    queryFn: () => professoresApi.regenciaMensal({ data_inicio: regDataInicio, data_fim: regDataFim, excluir: excluirParam }),
     enabled: periodoMultiMes && geralMensalReal.length < 2,
     staleTime: 120_000,
   });
@@ -1501,14 +1513,14 @@ export default function RegenciaPage() {
   const [chartExpandido, setChartExpandido] = useState(false);
   const [financeiroAberto, setFinanceiroAberto] = useState(false);
   const { data: geralMensalRealArea = [] } = useQuery<{ mes: string; media_percentual: number; n_professores: number }[]>({
-    queryKey: ["regencia-mensal-real-pagina-area", regDataInicio, regDataFim, areaGrafico],
-    queryFn: () => professoresApi.regenciaMensalReal({ data_inicio: regDataInicio, data_fim: regDataFim, area: areaGrafico }),
+    queryKey: ["regencia-mensal-real-pagina-area", regDataInicio, regDataFim, areaGrafico, excluirParam],
+    queryFn: () => professoresApi.regenciaMensalReal({ data_inicio: regDataInicio, data_fim: regDataFim, excluir: excluirParam, area: areaGrafico }),
     enabled: periodoMultiMes && !!areaGrafico,
     staleTime: 120_000,
   });
   const { data: geralMensalPlaneArea = [] } = useQuery<{ mes: string; media_percentual: number; n_professores: number }[]>({
-    queryKey: ["regencia-mensal-geral-pagina-area", regDataInicio, regDataFim, areaGrafico],
-    queryFn: () => professoresApi.regenciaMensal({ data_inicio: regDataInicio, data_fim: regDataFim, area: areaGrafico }),
+    queryKey: ["regencia-mensal-geral-pagina-area", regDataInicio, regDataFim, areaGrafico, excluirParam],
+    queryFn: () => professoresApi.regenciaMensal({ data_inicio: regDataInicio, data_fim: regDataFim, excluir: excluirParam, area: areaGrafico }),
     enabled: periodoMultiMes && !!areaGrafico && geralMensalRealArea.length < 2,
     staleTime: 120_000,
   });
@@ -1516,14 +1528,14 @@ export default function RegenciaPage() {
 
   const [modalidadeGrafico, setModalidadeGrafico] = useState<string[]>([]);
   const { data: modalidadeMensalReal = [] } = useQuery<{ mes: string; media_percentual: number; n_professores: number }[]>({
-    queryKey: ["regencia-mensal-real-modal", regDataInicio, regDataFim, modalidadeGrafico.join(",")],
-    queryFn: () => professoresApi.regenciaMensalReal({ data_inicio: regDataInicio, data_fim: regDataFim, modalidade: modalidadeGrafico.join(",") }),
+    queryKey: ["regencia-mensal-real-modal", regDataInicio, regDataFim, modalidadeGrafico.join(","), excluirParam],
+    queryFn: () => professoresApi.regenciaMensalReal({ data_inicio: regDataInicio, data_fim: regDataFim, excluir: excluirParam, modalidade: modalidadeGrafico.join(",") }),
     enabled: periodoMultiMes && modalidadeGrafico.length > 0,
     staleTime: 120_000,
   });
   const { data: modalidadeMensalPlane = [] } = useQuery<{ mes: string; media_percentual: number; n_professores: number }[]>({
-    queryKey: ["regencia-mensal-modal-plane", regDataInicio, regDataFim, modalidadeGrafico.join(",")],
-    queryFn: () => professoresApi.regenciaMensal({ data_inicio: regDataInicio, data_fim: regDataFim, modalidade: modalidadeGrafico.join(",") }),
+    queryKey: ["regencia-mensal-modal-plane", regDataInicio, regDataFim, modalidadeGrafico.join(","), excluirParam],
+    queryFn: () => professoresApi.regenciaMensal({ data_inicio: regDataInicio, data_fim: regDataFim, excluir: excluirParam, modalidade: modalidadeGrafico.join(",") }),
     enabled: periodoMultiMes && modalidadeGrafico.length > 0 && modalidadeMensalReal.length < 2,
     staleTime: 120_000,
   });

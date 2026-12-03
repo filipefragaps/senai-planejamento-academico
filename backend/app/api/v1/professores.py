@@ -18,6 +18,13 @@ from app.core.deps import get_current_user, require_admin
 router = APIRouter(prefix="/professores", tags=["Professores"])
 
 
+def _ids_excluidos(excluir: str | None) -> set[int]:
+    """Converte "3,7,12" em {3, 7, 12}, ignorando valores inválidos."""
+    if not isinstance(excluir, str):  # chamada direta como função: o padrão chega como Query(None)
+        return set()
+    return {int(x) for x in excluir.split(",") if x.strip().isdigit()}
+
+
 @router.get("/", response_model=list[ProfessorOut])
 async def listar_professores(
     ativo: bool | None = None,
@@ -210,6 +217,7 @@ async def regencia_mensal_geral(
     modalidade: str | None = Query(None),
     area: str | None = Query(None),
     apenas_realizadas: bool = Query(False),
+    excluir: str | None = Query(None, description="IDs de professores fora da média, separados por vírgula"),
     db: AsyncSession = Depends(get_db),
     _=Depends(get_current_user),
 ):
@@ -256,6 +264,10 @@ async def regencia_mensal_geral(
     # Filtro por área
     if area:
         profs = {pid: p for pid, p in profs.items() if p.area == area}
+
+    # Professores retirados da média na tela de Regência
+    ids_fora = _ids_excluidos(excluir)
+    profs = {pid: p for pid, p in profs.items() if pid not in ids_fora}
 
     # Aulas do período (uma só query)
     statuses = ["Realizada"] if apenas_realizadas else ["Realizada", "Agendada"]
@@ -309,6 +321,7 @@ async def regencia_mensal_real(
     data_fim: date = Query(...),
     modalidade: str | None = Query(None),
     area: str | None = Query(None),
+    excluir: str | None = Query(None, description="IDs de professores fora da média, separados por vírgula"),
     db: AsyncSession = Depends(get_db),
     _=Depends(get_current_user),
 ):
@@ -362,6 +375,9 @@ async def regencia_mensal_real(
             select(Professor.id).where(Professor.ativo == True, Professor.area == area)
         )
         profs_ids &= set(area_result.scalars().all())
+
+    # Professores retirados da média na tela de Regência
+    profs_ids -= _ids_excluidos(excluir)
 
     if not profs_ids:
         return []

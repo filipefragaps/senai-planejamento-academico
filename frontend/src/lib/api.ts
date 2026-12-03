@@ -116,11 +116,11 @@ export const professoresApi = {
     api.put(`/professores/${id}`, data).then((r) => r.data),
   regencias: (params?: { data_inicio?: string; data_fim?: string }) =>
     api.get("/professores/regencia", { params }).then((r) => r.data),
-  regenciaMensal: (params: { data_inicio: string; data_fim: string; modalidade?: string; area?: string; apenas_realizadas?: boolean }) =>
+  regenciaMensal: (params: { data_inicio: string; data_fim: string; modalidade?: string; area?: string; apenas_realizadas?: boolean; excluir?: string }) =>
     api.get("/professores/regencia-mensal", { params }).then((r) => r.data) as Promise<
       { mes: string; media_percentual: number; n_professores: number }[]
     >,
-  regenciaMensalReal: (params: { data_inicio: string; data_fim: string; modalidade?: string; area?: string }) =>
+  regenciaMensalReal: (params: { data_inicio: string; data_fim: string; modalidade?: string; area?: string; excluir?: string }) =>
     api.get("/professores/regencia-mensal-real", { params }).then((r) => r.data) as Promise<
       { mes: string; media_percentual: number; n_professores: number }[]
     >,
