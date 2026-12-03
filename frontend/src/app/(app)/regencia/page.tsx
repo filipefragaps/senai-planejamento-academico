@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { professoresApi, planejamentoApi, relatoriosApi, diarioApi, pontoApi, downloadBlob } from "@/lib/api";
+import { professoresApi, organogramaApi, planejamentoApi, relatoriosApi, diarioApi, pontoApi, downloadBlob } from "@/lib/api";
 import { PageHeader } from "@/components/page-header";
 import { RegenciaBar } from "@/components/regencia-bar";
 import { RegenciaFinanceiroModal } from "@/components/regencia-financeiro";
@@ -1405,6 +1405,7 @@ export default function RegenciaPage() {
   const [filtroQuadro, setFiltroQuadro] = useState<"todos" | "quadro" | "extraquadro">("quadro");
   const [filtroModalidades, setFiltroModalidades] = useState<string[]>([]);
   const [filtroArea, setFiltroArea] = useState<string>("");
+  const [filtroCoord, setFiltroCoord] = useState<string>("");
   const [modalidadeOpen, setModalidadeOpen] = useState(false);
   const modalidadeRef = useRef<HTMLDivElement>(null);
   const [modalidadeGraficoOpen, setModalidadeGraficoOpen] = useState(false);
@@ -1452,6 +1453,13 @@ export default function RegenciaPage() {
     queryFn: () => professoresApi.regencias({ data_inicio: regDataInicio, data_fim: regDataFim }),
     staleTime: 60_000,
   });
+
+  const { data: organograma } = useQuery({ queryKey: ["organograma"], queryFn: organogramaApi.obter, staleTime: 60_000 });
+  const coordenacoes = organograma?.coordenacoes ?? [];
+  const passaCoord = (p: any) =>
+    !filtroCoord || (filtroCoord === "__sem_coord__"
+      ? !coordenacoes.some(c => c.id === p.coordenacao_id)
+      : String(p.coordenacao_id ?? "") === filtroCoord);
 
   const { data: diarioInfo } = useQuery({
     queryKey: ["diario-info"],
@@ -1540,11 +1548,12 @@ export default function RegenciaPage() {
     }
     if (filtroArea === "__sem_area__") r = r.filter(p => !p.area);
     else if (filtroArea) r = r.filter(p => p.area === filtroArea);
+    r = r.filter(passaCoord);
     if (busca) r = r.filter(p => p.nome.toLowerCase().includes(busca.toLowerCase()));
     const perc = (p: any) => regenciaDoCard(p, diarioStats, pontoStats).perc;
     r.sort((a, b) => ordem === "asc" ? perc(a) - perc(b) : perc(b) - perc(a));
     return r;
-  }, [regencias, filtroStatus, filtroQuadro, filtroModalidades, filtroArea, busca, ordem, pontoStats, diarioStats]);
+  }, [regencias, filtroStatus, filtroQuadro, filtroModalidades, filtroArea, filtroCoord, coordenacoes, busca, ordem, pontoStats, diarioStats]);
 
   const modalidadesDisponiveis = useMemo(() => {
     const set = new Set<string>();
@@ -1575,9 +1584,10 @@ export default function RegenciaPage() {
     }
     if (filtroArea === "__sem_area__") base = base.filter(p => !p.area);
     else if (filtroArea) base = base.filter(p => p.area === filtroArea);
+    base = base.filter(passaCoord);
     for (const p of base) c[p.status_regencia] = (c[p.status_regencia] ?? 0) + 1;
     return c;
-  }, [regencias, filtroQuadro, filtroModalidades, filtroArea]);
+  }, [regencias, filtroQuadro, filtroModalidades, filtroArea, filtroCoord, coordenacoes]);
 
   const mediaRegencia = useMemo(() => {
     let base = (regencias as any[]).map((p: any) => ({ ...p, status_regencia: p.status ?? p.status_regencia }));
@@ -1592,6 +1602,7 @@ export default function RegenciaPage() {
     }
     if (filtroArea === "__sem_area__") base = base.filter(p => !p.area);
     else if (filtroArea) base = base.filter(p => p.area === filtroArea);
+    base = base.filter(passaCoord);
     const total = base.length;
     const incluidos = base.filter(p => !excluidos.has(p.professor_id));
     if (incluidos.length === 0) return null;
@@ -1602,7 +1613,7 @@ export default function RegenciaPage() {
       total,
       profs: incluidos.map((p: any) => ({ id: p.professor_id as number, nome: p.nome as string })),
     };
-  }, [regencias, excluidos, filtroQuadro, filtroModalidades, filtroArea]);
+  }, [regencias, excluidos, filtroQuadro, filtroModalidades, filtroArea, filtroCoord, coordenacoes]);
 
   const qc = useQueryClient();
 
@@ -1614,6 +1625,7 @@ export default function RegenciaPage() {
     if (filtroModalidades.length > 0)   base = base.filter(p => (p.modalidades as string[] ?? []).some((m: string) => filtroModalidades.some(fm => m.toLowerCase().includes(fm.toLowerCase()))));
     if (filtroArea === "__sem_area__") base = base.filter(p => !p.area);
     else if (filtroArea) base = base.filter(p => p.area === filtroArea);
+    base = base.filter(passaCoord);
     const incluidos = base.filter(p => !excluidos.has(p.professor_id));
     const comAmbos = incluidos.filter(p => {
       const id = String(p.professor_id);
@@ -1625,7 +1637,7 @@ export default function RegenciaPage() {
       return s + ((diarioStats[id] ?? 0) / ((pontoStats as any)[id] ?? 1)) * 100;
     }, 0);
     return { media: soma / comAmbos.length, count: comAmbos.length };
-  }, [diarioStats, pontoStats, regencias, excluidos, filtroQuadro, filtroModalidades, filtroArea]);
+  }, [diarioStats, pontoStats, regencias, excluidos, filtroQuadro, filtroModalidades, filtroArea, filtroCoord, coordenacoes]);
 
   const mediaExecutada = useMemo(() => {
     if (!diarioStats || Object.keys(diarioStats).length === 0) return null;
@@ -1635,6 +1647,7 @@ export default function RegenciaPage() {
     if (filtroModalidades.length > 0)   base = base.filter(p => (p.modalidades as string[] ?? []).some((m: string) => filtroModalidades.some(fm => m.toLowerCase().includes(fm.toLowerCase()))));
     if (filtroArea === "__sem_area__") base = base.filter(p => !p.area);
     else if (filtroArea) base = base.filter(p => p.area === filtroArea);
+    base = base.filter(passaCoord);
     const incluidos = base.filter(p => !excluidos.has(p.professor_id));
     const comDiario = incluidos.filter(p => diarioStats[String(p.professor_id)] != null);
     if (comDiario.length === 0) return null;
@@ -1648,7 +1661,7 @@ export default function RegenciaPage() {
       count: comDiario.length,
       profs: comDiario.map((p: any) => ({ id: p.professor_id as number, nome: p.nome as string })),
     };
-  }, [diarioStats, regencias, excluidos, filtroQuadro, filtroModalidades, filtroArea]);
+  }, [diarioStats, regencias, excluidos, filtroQuadro, filtroModalidades, filtroArea, filtroCoord, coordenacoes]);
 
   const importarDiario = useMutation({
     mutationFn: (file: File) => diarioApi.importar(file),
@@ -2214,9 +2227,27 @@ export default function RegenciaPage() {
           </select>
         )}
 
-        {(filtroQuadro !== "todos" || filtroModalidades.length > 0 || filtroArea) && (
+        {/* Coordenação (organograma em Professores) */}
+        {coordenacoes.length > 0 && (
+          <select
+            value={filtroCoord}
+            onChange={e => setFiltroCoord(e.target.value)}
+            className={cn("input text-sm py-1.5 px-3", filtroCoord && "border-indigo-400 bg-indigo-50 text-indigo-800")}
+            title="Coordenações do organograma (Professores → Organograma)"
+          >
+            <option value="">Todas as coordenações</option>
+            {coordenacoes.map(c => (
+              <option key={c.id} value={String(c.id)}>
+                {c.nome}{c.responsavel ? ` — ${c.responsavel.nome}` : ""}
+              </option>
+            ))}
+            <option value="__sem_coord__">Sem coordenação</option>
+          </select>
+        )}
+
+        {(filtroQuadro !== "todos" || filtroModalidades.length > 0 || filtroArea || filtroCoord) && (
           <button
-            onClick={() => { setFiltroQuadro("todos"); setFiltroModalidades([]); setFiltroArea(""); }}
+            onClick={() => { setFiltroQuadro("todos"); setFiltroModalidades([]); setFiltroArea(""); setFiltroCoord(""); }}
             className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700"
           >
             <X className="h-3.5 w-3.5" /> Limpar

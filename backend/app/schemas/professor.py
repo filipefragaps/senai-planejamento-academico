@@ -69,6 +69,7 @@ class RegenciaInfo(BaseModel):
 
 class ProfessorOut(ProfessorBase):
     id: int
+    coordenacao_id: int | None = None
     criado_em: datetime | None = None
     atualizado_em: datetime | None = None
 

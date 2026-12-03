@@ -135,6 +135,7 @@ async def calcular_regencia_professor(
         "foto": professor.foto,
         "tipo": professor.tipo,
         "area": professor.area,
+        "coordenacao_id": professor.coordenacao_id,
         "quadro": professor.tipo in _TIPOS_QUADRO,
         "modalidades": modalidades,
         "horas_contratadas": professor.horas_contratadas,

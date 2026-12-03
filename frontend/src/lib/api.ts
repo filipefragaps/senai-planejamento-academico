@@ -82,6 +82,29 @@ export const cursosApi = {
 };
 
 // Professores
+export type OrgDocente = {
+  id: number; nome: string; tipo: string; area: string | null; horas_contratadas: number;
+  coordenador: boolean; foto: string | null; coordenacao_id: number | null;
+};
+export type OrgCoordenacao = {
+  id: number; nome: string; tipo: "coordenador" | "instrutor_orientador"; area: string | null; ordem: number;
+  responsavel: { id: number; nome: string; foto: string | null; ativo: boolean } | null;
+  docentes: OrgDocente[];
+};
+export type Organograma = { coordenacoes: OrgCoordenacao[]; sem_coordenacao: OrgDocente[]; pode_editar: boolean };
+export type CoordenacaoPayload = {
+  nome: string; tipo: "coordenador" | "instrutor_orientador"; responsavel_id: number | null; area: string | null; ordem?: number;
+};
+
+export const organogramaApi = {
+  obter: () => api.get("/organograma").then((r) => r.data as Organograma),
+  criar: (data: CoordenacaoPayload) => api.post("/organograma/coordenacoes", data).then((r) => r.data),
+  atualizar: (id: number, data: CoordenacaoPayload) => api.put(`/organograma/coordenacoes/${id}`, data).then((r) => r.data),
+  excluir: (id: number) => api.delete(`/organograma/coordenacoes/${id}`),
+  vincular: (professor_ids: number[], coordenacao_id: number | null) =>
+    api.put("/organograma/vinculos", { professor_ids, coordenacao_id }).then((r) => r.data),
+};
+
 export const professoresApi = {
   listar: (params?: { ativo?: boolean; tipo?: string; coordenador?: boolean }) =>
     api.get("/professores/", { params }).then((r) => r.data),

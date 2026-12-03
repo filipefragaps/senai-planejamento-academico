@@ -8,10 +8,11 @@ import { getCurrentUser } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
 import { RegenciaBar } from "@/components/regencia-bar";
 import { ProfessorDrawer } from "@/components/professor-drawer";
+import { OrganogramaDocentes } from "@/components/organograma-docentes";
 import { toast } from "sonner";
 import {
   Plus, Search, X, Pencil, ChevronRight, Clock, BookOpen, User, Briefcase,
-  LayoutGrid, List, ChevronLeft, Zap, Loader2, FileSignature, Check, Ban,
+  LayoutGrid, List, ChevronLeft, Zap, Loader2, FileSignature, Check, Ban, Network,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -294,7 +295,7 @@ function GradeProfessores() {
 
 export default function ProfessoresPage() {
   const qc = useQueryClient();
-  const [aba, setAba] = useState<"lista" | "grade">("lista");
+  const [aba, setAba] = useState<"lista" | "grade" | "organograma">("lista");
   const [search, setSearch] = useState("");
   const [filtroTipo, setFiltroTipo] = useState<string>("todos");
   const [filtroArea, setFiltroArea] = useState<string>("");
@@ -562,9 +563,18 @@ export default function ProfessoresPage() {
         >
           <LayoutGrid className="h-4 w-4" /> Grade de Docentes
         </button>
+        <button
+          onClick={() => setAba("organograma")}
+          className={cn("flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors",
+            aba === "organograma" ? "border-blue-600 text-blue-700" : "border-transparent text-gray-500 hover:text-gray-700")}
+        >
+          <Network className="h-4 w-4" /> Organograma
+        </button>
       </div>
 
       {aba === "grade" && <GradeProfessores />}
+
+      {aba === "organograma" && <OrganogramaDocentes />}
 
       {aba === "lista" && <div className="flex gap-6 h-full">
       {/* ─── Lista ─── */}

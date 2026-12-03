@@ -2,6 +2,7 @@ from app.models.usuario import Usuario
 from app.models.curso import Curso
 from app.models.unidade_curricular import UnidadeCurricular
 from app.models.professor import Professor
+from app.models.coordenacao import Coordenacao
 from app.models.atuacao import Atuacao
 from app.models.disponibilidade import DisponibilidadeDetalhada
 from app.models.calendario import CalendarioAcademico
@@ -32,6 +33,7 @@ __all__ = [
     "Curso",
     "UnidadeCurricular",
     "Professor",
+    "Coordenacao",
     "Atuacao",
     "DisponibilidadeDetalhada",
     "CalendarioAcademico",
