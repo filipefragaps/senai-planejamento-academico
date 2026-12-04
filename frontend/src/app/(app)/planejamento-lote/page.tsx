@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  AlertTriangle, CheckCircle2, FileText, Printer, Search, X, ChevronDown, ChevronRight, Layers, Loader2, Lock, RefreshCw, Save, Unlock, Users,
+  AlertTriangle, CheckCircle2, FileText, Printer, Search, X, ChevronDown, ChevronRight, Layers, Loader2, Lock, RefreshCw, Save, Unlock, Users, Undo2, ChevronsUpDown,
 } from "lucide-react";
 import { api, professoresApi } from "@/lib/api";
 import { PageHeader } from "@/components/page-header";
@@ -76,6 +76,7 @@ export default function PlanejamentoLotePage() {
   const [soPendentes, setSoPendentes] = useState(false);
   const [config, setConfig] = useState<Record<number, Config>>({}); // eventos selecionados
   const [travas, setTravas] = useState<Record<string, number>>({}); // "evento:uc" → professor
+  const [sugeridos, setSugeridos] = useState<Record<string, Alocacao>>({}); // sugestão original do sistema por "evento:uc"
   const [proposta, setProposta] = useState<Proposta | null>(null);
   const [desatualizada, setDesatualizada] = useState(false);
   const { data: todosProfessores = [] } = useQuery({
@@ -115,6 +116,7 @@ export default function PlanejamentoLotePage() {
   function limparProposta() {
     setProposta(null);
     setTravas({});
+    setSugeridos({});
     setGravados({});
   }
 
@@ -159,7 +161,16 @@ export default function PlanejamentoLotePage() {
           return { evento_id, uc_id, professor_id };
         }),
       }, { timeout: 600_000 }).then((r) => r.data as Proposta),
-    onSuccess: (p) => {
+    onSuccess: (p, travasAtuais) => {
+      // Guarda a sugestão do sistema; UCs trocadas à mão mantêm a sugestão anterior
+      setSugeridos((prev) => {
+        const next: Record<string, Alocacao> = {};
+        for (const ev of p.eventos) for (const a of ev.alocacoes) {
+          const k = `${ev.evento_id}:${a.uc_id}`;
+          next[k] = travasAtuais[k] != null && prev[k] ? prev[k] : a;
+        }
+        return next;
+      });
       setProposta(p);
       setDesatualizada(false);
       setGravados({});
@@ -209,6 +220,31 @@ export default function PlanejamentoLotePage() {
     });
     setGravados((prev) => { const n = { ...prev }; delete n[eventoId]; return n; });
   }
+
+  /** Volta a UC para o professor sugerido pelo sistema. */
+  function desfazerTroca(eventoId: number, ucId: number) {
+    const k = `${eventoId}:${ucId}`;
+    const orig = sugeridos[k];
+    if (!proposta || !orig) return;
+    const outro = (todosProfessores as any[]).find((p) => p.id === orig.professor_id);
+    const p2 = aplicarTroca(proposta, eventoId, ucId, orig.professor_id, outro, todosEventos);
+    setProposta({
+      ...p2,
+      eventos: p2.eventos.map((e) => e.evento_id !== eventoId ? e : {
+        ...e,
+        alocacoes: e.alocacoes.map((x) => x.uc_id !== ucId ? x : {
+          ...x, professor_nome: orig.professor_nome, alerta: orig.alerta, justificativa: orig.justificativa, travado: orig.travado,
+        }),
+      }),
+    });
+    setTravas((prev) => { const n = { ...prev }; delete n[k]; return n; });
+    setGravados((prev) => { const n = { ...prev }; delete n[eventoId]; return n; });
+  }
+
+  const foiTrocada = (eventoId: number, a: Alocacao) => {
+    const o = sugeridos[`${eventoId}:${a.uc_id}`];
+    return !!o && (o.professor_id ?? null) !== (a.professor_id ?? null);
+  };
 
   function alternar(id: number) {
     setAbertos((prev) => {
@@ -500,15 +536,26 @@ export default function PlanejamentoLotePage() {
           </div>
 
           <div className="card overflow-hidden">
-            <div className="border-b px-4 py-3">
-              <h3 className="text-sm font-semibold text-gray-800">Proposta por turma</h3>
-              <p className="mt-0.5 text-xs text-gray-500">Troque o professor de uma UC para travá-lo e clique em Recalcular para reorganizar o resto.</p>
+            <div className="border-b px-4 py-3 flex flex-wrap items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-semibold text-gray-800">Proposta por turma</h3>
+                <p className="mt-0.5 text-xs text-gray-500">
+                  Não concorda com um docente? Abra a turma e escolha outro professor na UC. A troca vale na hora, só para aquela UC,
+                  e o restante da proposta não muda. Use <Undo2 className="inline h-3 w-3" /> para voltar à sugestão do sistema.
+                </p>
+              </div>
+              <button className="btn-secondary inline-flex items-center gap-1.5 text-xs py-1.5"
+                      onClick={() => setAbertos(abertos.size >= proposta.eventos.length ? new Set() : new Set(proposta.eventos.map((e) => e.evento_id)))}>
+                <ChevronsUpDown className="h-3.5 w-3.5" />
+                {abertos.size >= proposta.eventos.length ? "Recolher turmas" : "Abrir todas as turmas"}
+              </button>
             </div>
             <div className="divide-y">
               {proposta.eventos.map((ev) => {
                 const aberto = abertos.has(ev.evento_id);
                 const sem = ev.alocacoes.filter((a) => !a.professor_id && a.datas_aulas.length).length;
                 const g = gravados[ev.evento_id];
+                const nTrocadas = ev.alocacoes.filter((a) => foiTrocada(ev.evento_id, a)).length;
                 return (
                   <div key={ev.evento_id}>
                     <button className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-gray-50" onClick={() => alternar(ev.evento_id)}>
@@ -517,6 +564,8 @@ export default function PlanejamentoLotePage() {
                       <span className="text-xs text-gray-400">{ev.modulo ?? "todas as etapas"} · {ev.alocacoes.length} UC(s){ev.motor === "padrao" ? " · datas: padrão" : " · datas: OR-Tools"}</span>
                       {sem > 0 ? <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700">{sem} sem professor</span>
                                : <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-700">completo</span>}
+                      {nTrocadas > 0 && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-700">{nTrocadas} docente(s) trocado(s)</span>}
+                      {!aberto && <span className="text-[11px] text-blue-600 hover:underline">ver UCs e trocar docente</span>}
                       {g === "ok" && <span className="ml-auto inline-flex items-center gap-1 text-xs text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" /> gravado</span>}
                       {g && g !== "ok" && <span className="ml-auto text-xs text-red-600">erro: {g}</span>}
                     </button>
@@ -529,8 +578,10 @@ export default function PlanejamentoLotePage() {
                           {ev.alocacoes.map((a) => {
                             const chave = `${ev.evento_id}:${a.uc_id}`;
                             const valor = travas[chave] ?? a.professor_id ?? "";
+                            const trocada = foiTrocada(ev.evento_id, a);
+                            const orig = sugeridos[chave];
                             return (
-                              <tr key={a.uc_id} className={cn(!a.professor_id && a.datas_aulas.length > 0 && "bg-amber-50/40")}>
+                              <tr key={a.uc_id} className={cn(trocada ? "bg-blue-50/40" : !a.professor_id && a.datas_aulas.length > 0 && "bg-amber-50/40")}>
                                 <td className="px-4 py-2">
                                   <div className="font-medium text-gray-800">{a.uc_nome}</div>
                                   {!!a.pre_requisitos?.length && <div className="text-[11px] text-amber-700">após: {a.pre_requisitos.join(", ")}</div>}
@@ -540,7 +591,7 @@ export default function PlanejamentoLotePage() {
                                 <td className="px-4 py-2 text-right tabular-nums">{a.datas_aulas.length}</td>
                                 <td className="px-4 py-2">
                                   <div className="flex items-center gap-1">
-                                    <select className="input h-8 py-0 text-xs" value={valor}
+                                    <select className="input h-8 py-0 text-xs min-w-[240px]" value={valor}
                                             onChange={(e) => trocarProfessor(ev.evento_id, a.uc_id, e.target.value ? Number(e.target.value) : null)}>
                                       <option value="">— sem professor —</option>
                                       <optgroup label="Habilitados para a UC">
@@ -556,9 +607,19 @@ export default function PlanejamentoLotePage() {
                                         ))}
                                       </optgroup>
                                     </select>
-                                    {travas[chave] || a.travado ? <Lock className="h-3.5 w-3.5 text-blue-500" aria-label="Escolhido manualmente" />
+                                    {trocada ? (
+                                      <button onClick={() => desfazerTroca(ev.evento_id, a.uc_id)} title="Voltar ao professor sugerido"
+                                              className="rounded p-1 text-blue-600 hover:bg-blue-100">
+                                        <Undo2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    ) : travas[chave] || a.travado ? <Lock className="h-3.5 w-3.5 text-blue-500" aria-label="Escolhido manualmente" />
                                       : <Unlock className="h-3.5 w-3.5 text-gray-200" />}
                                   </div>
+                                  {trocada && orig && (
+                                    <div className="mt-0.5 text-[11px] text-blue-700">
+                                      Trocado manualmente · sugestão do sistema: {orig.professor_nome ?? "sem professor"}
+                                    </div>
+                                  )}
                                 </td>
                               </tr>
                             );
