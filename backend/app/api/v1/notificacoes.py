@@ -2,6 +2,7 @@
 Envio de e-mail para docentes com diários de execução em aberto.
 Usa SMTP do Outlook corporativo (Office 365) com App Password.
 """
+import asyncio
 import smtplib
 from datetime import date
 from email.mime.multipart import MIMEMultipart
@@ -150,46 +151,55 @@ async def notificar_diarios_abertos(
     sem_email: list[str] = []
     erros: list[dict] = []
 
-    # Conecta SMTP uma única vez para todos os envios
-    try:
-        smtp = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=20)
-        smtp.ehlo()
-        smtp.starttls()
-        smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-    except Exception as e:
-        raise HTTPException(503, f"Falha ao conectar ao servidor de e-mail: {e}")
+    ccs_validos = [c.strip() for c in body.ccs if c.strip()]
 
-    try:
-        ccs_validos = [c.strip() for c in body.ccs if c.strip()]
-        for dados in por_prof.values():
-            if not dados["email"]:
-                sem_email.append(dados["nome"])
-                continue
-
-            html = _email_html(dados["nome"], dados["aulas"], periodo)
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = f"[SENAI] Diário de aulas em aberto — {periodo}"
-            msg["From"] = f"{settings.SMTP_FROM_NAME} <{settings.SMTP_USER}>"
-            msg["To"] = dados["email"]
-            if ccs_validos:
-                msg["Cc"] = ", ".join(ccs_validos)
-            msg.attach(MIMEText(html, "html", "utf-8"))
-
-            destinatarios = [dados["email"]] + ccs_validos
-            try:
-                smtp.sendmail(settings.SMTP_USER, destinatarios, msg.as_string())
-                enviados.append({
-                    "nome": dados["nome"],
-                    "email": dados["email"],
-                    "aulas": len(dados["aulas"]),
-                })
-            except Exception as e:
-                erros.append({"nome": dados["nome"], "email": dados["email"], "erro": str(e)})
-    finally:
+    def _enviar_todos() -> None:
+        """Bloqueante (smtplib): roda numa thread para não congelar o servidor."""
+        # Conecta SMTP uma única vez para todos os envios
         try:
-            smtp.quit()
-        except Exception:
-            pass
+            smtp = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=12)
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+        except smtplib.SMTPAuthenticationError as e:
+            raise HTTPException(503, f"O servidor de e-mail recusou o login ({e.smtp_code}). Verifique a senha "
+                                     "e se o SMTP autenticado está liberado para esta conta.")
+        except (OSError, smtplib.SMTPException) as e:
+            raise HTTPException(503, f"Não foi possível conectar a {settings.SMTP_HOST}:{settings.SMTP_PORT} ({e}). "
+                                     "Se o sistema está no Railway (plano Hobby/Trial), a saída por SMTP é bloqueada "
+                                     "pela plataforma.")
+        try:
+            for dados in por_prof.values():
+                if not dados["email"]:
+                    sem_email.append(dados["nome"])
+                    continue
+
+                html = _email_html(dados["nome"], dados["aulas"], periodo)
+                msg = MIMEMultipart("alternative")
+                msg["Subject"] = f"[SENAI] Diário de aulas em aberto — {periodo}"
+                msg["From"] = f"{settings.SMTP_FROM_NAME} <{settings.SMTP_USER}>"
+                msg["To"] = dados["email"]
+                if ccs_validos:
+                    msg["Cc"] = ", ".join(ccs_validos)
+                msg.attach(MIMEText(html, "html", "utf-8"))
+
+                destinatarios = [dados["email"]] + ccs_validos
+                try:
+                    smtp.sendmail(settings.SMTP_USER, destinatarios, msg.as_string())
+                    enviados.append({
+                        "nome": dados["nome"],
+                        "email": dados["email"],
+                        "aulas": len(dados["aulas"]),
+                    })
+                except Exception as e:
+                    erros.append({"nome": dados["nome"], "email": dados["email"], "erro": str(e)})
+        finally:
+            try:
+                smtp.quit()
+            except Exception:
+                pass
+
+    await asyncio.to_thread(_enviar_todos)
 
     return {
         "enviados": len(enviados),
