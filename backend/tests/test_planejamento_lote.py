@@ -208,3 +208,26 @@ async def test_lote_superior_evento_sem_dias_cadastrados_um_dia_por_uc(client, d
         assert all(len(d) == 1 for d in dias_por_uc), (motor, dias_por_uc)
         assert sorted(next(iter(d)) for d in dias_por_uc) == [0, 1, 2, 3, 4], motor
         assert all(len(a["datas_aulas"]) == a["aulas_necessarias"] for a in alocs), motor
+
+
+async def test_lote_nao_sugere_pj_mas_aceita_escolha_manual(client, db_session):
+    admin = await _usuario(db_session, "admin", "Admin")
+    curso, (u1, u2, u3), (x, y), evs = await _cenario(db_session)
+    pj = Professor(nome="PROF PJ LOTE", tipo="PJ", horas_contratadas=0, ativo=True)
+    db_session.add(pj)
+    await db_session.flush()
+    db_session.add(Atuacao(professor_id=pj.id, curso_id=curso.id, disciplina="SEM DOCENTE LOTE"))
+    await db_session.flush()
+    corpo = {"curso_id": curso.id,
+             "eventos": [{"evento_id": evs[0].id, "modulo": "1º PERÍODO", "motor": "padrao"}]}
+
+    r = await client.post("/api/v1/planejamento-lote/preview", headers=_hdr(admin), json=corpo)
+    assert r.status_code == 200, r.text
+    a3 = next(a for a in r.json()["eventos"][0]["alocacoes"] if a["uc_id"] == u3.id)
+    assert a3["professor_id"] is None and "PJ" in a3["alerta"]
+    assert any(c["professor_id"] == pj.id for c in a3["candidatos"])  # continua disponível para escolha
+
+    r = await client.post("/api/v1/planejamento-lote/preview", headers=_hdr(admin), json={
+        **corpo, "travas": [{"evento_id": evs[0].id, "uc_id": u3.id, "professor_id": pj.id}]})
+    a3 = next(a for a in r.json()["eventos"][0]["alocacoes"] if a["uc_id"] == u3.id)
+    assert a3["professor_id"] == pj.id

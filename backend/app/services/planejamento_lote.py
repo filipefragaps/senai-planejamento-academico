@@ -14,7 +14,8 @@ Regras do modelo:
     com as aulas já gravadas de outras turmas;
   - carga semanal (só Mensalista): aulas do lote + já gravadas ≤ horas contratadas/semana.
     Horista: a CH contratada é o mínimo semanal, não um teto.
-Objetivo (em ordem): cobrir o máximo de aulas → Mensalista antes de Horista, RPA/PJ por
+  - PJ nunca é sugerido automaticamente: só entra quando o usuário o escolhe (trava).
+Objetivo (em ordem): cobrir o máximo de aulas → Mensalista antes de Horista, RPA por
 último → professor disponível no horário → maior score (necessidade de regência,
 preferência, competência).
 """
@@ -396,12 +397,19 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
             motivo_base[i] = "Nenhum professor habilitado para esta UC (cadastre a atuação do professor)."
             continue
         livres = [pid for pid in it["candidatos"]
-                  if pid == it["travado"] or (not choca_com_gravadas(pid, it) and not indisp_em(pid, it))]
+                  if pid == it["travado"] or (not choca_com_gravadas(pid, it) and not indisp_em(pid, it)
+                                              and prof_map[pid].tipo != "PJ")]  # PJ: só por escolha manual
+        so_pj = [it["candidatos"][pid]["professor"].nome for pid in it["candidatos"]
+                 if prof_map[pid].tipo == "PJ" and pid != it["travado"]]
+        if not livres and so_pj and all(prof_map[pid].tipo == "PJ" for pid in it["candidatos"]):
+            motivo_base[i] = (f"Só há professor(es) PJ habilitado(s) ({', '.join(so_pj[:4])}). "
+                              "PJ não é sugerido automaticamente — escolha manualmente se for o caso.")
+            continue
         if not livres:
             n_ind = sum(1 for pid in it["candidatos"] if indisp_em(pid, it))
             motivo_base[i] = (f"Os {len(it['candidatos'])} professor(es) habilitado(s) já têm aula neste "
                               "horário em outras turmas" + (f" ou estão indisponíveis em datas da UC ({n_ind})" if n_ind else "")
-                              + ".")
+                              + "." + (f" PJ disponível só por escolha manual: {', '.join(so_pj[:4])}." if so_pj else ""))
             continue
         for pid in livres:
             x[(i, pid)] = model.NewBoolVar(f"x_{i}_{pid}")
