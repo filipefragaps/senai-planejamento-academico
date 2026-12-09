@@ -180,7 +180,8 @@ async def ocupacao_professores(
         if pid not in profs_seen:
             profs_ids.append(pid)
             profs_seen.add(pid)
-        turno = r.turno or _turno(r.horario_inicio)
+        from app.api.v1.ambientes import turno_canonico
+        turno = turno_canonico(r.turno, r.horario_inicio)  # planilhas gravam MATUTINO, NOTURNO...
         ocupacoes.append({
             "professor_id": pid,
             "professor_nome": profs_names[pid],

@@ -479,8 +479,6 @@ function GradeOcupacao() {
       if (!byTurno.has(t)) byTurno.set(t, []);
       byTurno.get(t)!.push(o);
     }
-    // diagnóstico temporário — remover após resolver
-    console.log("[Grade] ocupacoes:", ocupacoes.length, "| idx keys:", [...m.keys()]);
     return m;
   }, [ocupacoes]);
 
@@ -751,15 +749,15 @@ function GradeOcupacao() {
                 </thead>
                 <tbody>
                   {(debugData.valores_brutos_distintos ?? []).map((v: any) => {
-                    const siglas: string[] = debugData.siglas_cadastradas ?? [];
-                    const match = siglas.find((s: string) => s.toUpperCase() === (v.raw || "").toUpperCase());
+                    // Mesma resolução da grade (feita no servidor): aceita variações como "BL 09/207", "BLOCO 1 SALA 02"
+                    const match: string | null = v.resolvido ?? null;
                     return (
                       <tr key={v.raw} className={match ? "hover:bg-gray-50" : "bg-red-50"}>
                         <td className="border px-2 py-0.5 font-mono text-blue-700">{v.raw || <span className="text-red-400">null</span>}</td>
                         <td className="border px-2 py-0.5">{v.fonte ?? "—"}</td>
                         <td className="border px-2 py-0.5 text-center">{v.count}</td>
                         <td className="border px-2 py-0.5 text-center">{v.professor_id_nulo > 0 ? <span className="text-red-500">{v.professor_id_nulo}</span> : "ok"}</td>
-                        <td className="border px-2 py-0.5">{match ? <span className="text-green-600">✓ {match}</span> : <span className="text-red-500">✗ SEM MATCH</span>}</td>
+                        <td className="border px-2 py-0.5">{match ? <span className="text-green-600">✓ {match}{match.toUpperCase() !== (v.raw || "").toUpperCase() && <span className="text-gray-400"> (por similaridade)</span>}</span> : <span className="text-red-500">✗ SEM MATCH — cadastre o ambiente ou corrija a sala da aula</span>}</td>
                       </tr>
                     );
                   })}

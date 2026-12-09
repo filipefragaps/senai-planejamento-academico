@@ -55,6 +55,130 @@ def _upper(s: str | None) -> str | None:
     return s.strip().upper() if s and s.strip() else None
 
 
+import re as _re
+
+
+def _strip_bloco(s: str) -> str:
+    """Remove o prefixo de bloco ('BL 01 - ', 'BL1-', etc.) e retorna o sufixo em maiúsculas."""
+    s = s.strip()
+    m = _re.match(r'^(?:BL(?:OCO)?\s*\.?\s*0*\d+\s*[-–/]?\s*)', s, _re.IGNORECASE)
+    return s[m.end():].strip().upper() if m else s.upper()
+
+def _normalize_raw(s: str) -> str:
+    """Normaliza valor bruto do Excel para o formato canônico 'BL XX - YYY'.
+
+    Lida com os padrões reais encontrados nas planilhas:
+      BL 09 SALA 207          → BL 09 - 207
+      BL 09/207               → BL 09 - 207
+      BL 09/101 - SALA DE AULA→ BL 09 - 101
+      BL 07/MODELAGEM 1 (SALA DE AULA) → BL 07 - MODELAGEM 1
+      BL 01/6 (LAB. SOFTWARE) → BL 01 - SOFTWARE
+      BL.01 SALA 11           → BL 01 - 11
+      BLOCO 1 SALA 02         → BL 01 - 2
+      UEG - SALA 11           → UEG - 11
+      BL 06/SIEMENS           → BL 06 - SIEMENS
+    """
+    t = s.strip().upper()
+
+    # Remove sufixos de ruído no final
+    t = _re.sub(r'\s*[-–]\s*SALA DE AULA\s*$', '', t).strip()
+    t = _re.sub(r'\s*\(SALA DE AULA\)\s*$', '', t).strip()
+    t = _re.sub(r'\s*\(LABORAT[OÓ]RIO\)\s*$', '', t).strip()
+
+    # "(LAB. NOME)" → reconstrói como "BL XX - NOME"
+    m_lab = _re.search(r'\(LAB\.\s*(.+?)\)\s*$', t)
+    if m_lab:
+        bloco_m = _re.match(r'^BL(?:OCO)?\s*\.?\s*0*(\d+)', t)
+        if bloco_m:
+            t = f"BL {int(bloco_m.group(1)):02d} - {m_lab.group(1).strip()}"
+
+    # BLOCO N → BL 0N (dois dígitos)
+    t = _re.sub(r'\bBLOCO\s+0*(\d+)', lambda m: f"BL {int(m.group(1)):02d}", t)
+
+    # BL.XX → BL XX (ponto → espaço)
+    t = _re.sub(r'\bBL\.(\d)', r'BL \1', t)
+
+    # "- SALA N" e "- SALA NOME" → "- N" (remove a palavra SALA entre separador e id)
+    t = _re.sub(r'([-–]\s*)SALA\s+(\S)', r'\1\2', t)
+
+    # "BL XX SALA N" → "BL XX - N" (SALA como separador)
+    t = _re.sub(r'(BL\s+\d+)\s+SALA\s+(\S)', r'\1 - \2', t)
+
+    # "BL XX/NOME" → "BL XX - NOME" (barra como separador)
+    t = _re.sub(r'(BL\s+\d+)/(.+)', r'\1 - \2', t)
+
+    # Remove zeros à esquerda no número de sala: "BL 01 - 02" → "BL 01 - 2"
+    t = _re.sub(r'(-\s*)0+(\d+\s*$)', lambda m: m.group(1) + m.group(2), t)
+
+    return _re.sub(r'\s+', ' ', t).strip()
+
+def resolvedor_salas(ambientes):
+    """Função raw → identificador canônico (sigla ou nome) a partir dos ambientes cadastrados."""
+    # Mapas de resolução: todos apontam para o identificador canônico (sigla ou nome)
+    _exact: dict[str, str] = {}   # chave → identificador canônico
+    _suf: dict[str, str] = {}     # sufixo-de-bloco → identificador canônico
+
+    for a in ambientes:
+        canon = a.sigla or a.nome
+        if a.sigla:
+            _exact[a.sigla.upper()] = canon
+        _exact[a.nome.upper()] = canon
+        _exact[a.nome.upper().replace(" ", "").replace("-", "")] = canon
+        for ident in filter(None, [a.sigla, a.nome]):
+            suf = _strip_bloco(ident)
+            if suf:
+                _suf.setdefault(suf, canon)
+
+    def _resolve_sigla(raw: str) -> str:
+        """Resolve string bruta → identificador canônico do ambiente (sigla ou nome)."""
+        if not raw:
+            return raw
+        s = raw.strip()
+        key = s.upper()
+
+        # 1. Match exato
+        if key in _exact:
+            return _exact[key]
+        # 2. Sem espaços/hífens
+        if key.replace(" ", "").replace("-", "") in _exact:
+            return _exact[key.replace(" ", "").replace("-", "")]
+        # 3. Sufixo do bloco (ex: "CAD/CAM/CAE" → "BL1-CAD/CAM/CAE")
+        suf = _strip_bloco(s)
+        if suf and suf in _suf:
+            return _suf[suf]
+
+        # 4. Normaliza o valor bruto e tenta novamente
+        norm = _normalize_raw(s)
+        nkey = norm.upper()
+        if nkey in _exact:
+            return _exact[nkey]
+        if nkey.replace(" ", "").replace("-", "") in _exact:
+            return _exact[nkey.replace(" ", "").replace("-", "")]
+        suf2 = _strip_bloco(norm)
+        if suf2 and suf2 in _suf:
+            return _suf[suf2]
+
+        # 5. Fallback
+        return s
+
+    return _resolve_sigla
+
+
+def turno_canonico(turno: str | None, hora=None) -> str:
+    """'Manhã' | 'Tarde' | 'Noite' a partir do texto importado (MATUTINO, NOTURNO, M...) ou do horário."""
+    t = unicodedata.normalize("NFD", (turno or "").strip().upper())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    if t.startswith(("MANH", "MAT")) or t == "M":
+        return "Manhã"
+    if t.startswith(("TARD", "VESP")) or t == "T":
+        return "Tarde"
+    if t.startswith(("NOIT", "NOT")) or t == "N":
+        return "Noite"
+    if hora is None:
+        return "Manhã"
+    return "Noite" if hora.hour >= 18 else ("Tarde" if hora.hour >= 12 else "Manhã")
+
+
 def _serializar(a: Ambiente) -> dict:
     return {
         "id": a.id,
@@ -180,6 +304,13 @@ async def debug_aulas(
         if r.professor_id is None:
             distinctos[raw]["professor_id_nulo"] += 1
 
+    # Mesma resolução usada pela grade
+    resolver = resolvedor_salas(ambs)
+    cadastrados = {k.upper() for k in siglas_cadastradas}
+    for v in distinctos.values():
+        res_ = resolver(v["raw"].strip())
+        v["resolvido"] = res_ if res_.upper() in cadastrados else None
+
     return {
         "siglas_cadastradas": list(siglas_cadastradas.keys()),
         "valores_brutos_distintos": sorted(distinctos.values(), key=lambda x: x["raw"]),
@@ -226,115 +357,14 @@ async def ocupacao(
     except ValueError:
         raise HTTPException(status_code=422, detail="Datas inválidas — use YYYY-MM-DD")
 
-    # Ambientes cadastrados
-    q_amb = select(Ambiente).where(Ambiente.ativo == True)
-    if bloco:
-        q_amb = q_amb.where(Ambiente.bloco == bloco.upper())
-    res_amb = await db.execute(q_amb.order_by(Ambiente.bloco, Ambiente.nome))
-    ambientes_db = res_amb.scalars().all()
+    # Ambientes cadastrados: todos resolvem os nomes das aulas; o filtro de bloco só limita as linhas exibidas
+    res_amb = await db.execute(
+        select(Ambiente).where(Ambiente.ativo == True).order_by(Ambiente.bloco, Ambiente.nome)  # noqa: E712
+    )
+    todos_ambientes = res_amb.scalars().all()
+    ambientes_db = [a for a in todos_ambientes if not bloco or (a.bloco or "").upper() == bloco.upper()]
 
-    import re as _re
-
-    def _strip_bloco(s: str) -> str:
-        """Remove o prefixo de bloco ('BL 01 - ', 'BL1-', etc.) e retorna o sufixo em maiúsculas."""
-        s = s.strip()
-        m = _re.match(r'^(?:BL(?:OCO)?\s*\.?\s*0*\d+\s*[-–/]?\s*)', s, _re.IGNORECASE)
-        return s[m.end():].strip().upper() if m else s.upper()
-
-    def _normalize_raw(s: str) -> str:
-        """Normaliza valor bruto do Excel para o formato canônico 'BL XX - YYY'.
-
-        Lida com os padrões reais encontrados nas planilhas:
-          BL 09 SALA 207          → BL 09 - 207
-          BL 09/207               → BL 09 - 207
-          BL 09/101 - SALA DE AULA→ BL 09 - 101
-          BL 07/MODELAGEM 1 (SALA DE AULA) → BL 07 - MODELAGEM 1
-          BL 01/6 (LAB. SOFTWARE) → BL 01 - SOFTWARE
-          BL.01 SALA 11           → BL 01 - 11
-          BLOCO 1 SALA 02         → BL 01 - 2
-          UEG - SALA 11           → UEG - 11
-          BL 06/SIEMENS           → BL 06 - SIEMENS
-        """
-        t = s.strip().upper()
-
-        # Remove sufixos de ruído no final
-        t = _re.sub(r'\s*[-–]\s*SALA DE AULA\s*$', '', t).strip()
-        t = _re.sub(r'\s*\(SALA DE AULA\)\s*$', '', t).strip()
-        t = _re.sub(r'\s*\(LABORAT[OÓ]RIO\)\s*$', '', t).strip()
-
-        # "(LAB. NOME)" → reconstrói como "BL XX - NOME"
-        m_lab = _re.search(r'\(LAB\.\s*(.+?)\)\s*$', t)
-        if m_lab:
-            bloco_m = _re.match(r'^BL(?:OCO)?\s*\.?\s*0*(\d+)', t)
-            if bloco_m:
-                t = f"BL {int(bloco_m.group(1)):02d} - {m_lab.group(1).strip()}"
-
-        # BLOCO N → BL 0N (dois dígitos)
-        t = _re.sub(r'\bBLOCO\s+0*(\d+)', lambda m: f"BL {int(m.group(1)):02d}", t)
-
-        # BL.XX → BL XX (ponto → espaço)
-        t = _re.sub(r'\bBL\.(\d)', r'BL \1', t)
-
-        # "- SALA N" e "- SALA NOME" → "- N" (remove a palavra SALA entre separador e id)
-        t = _re.sub(r'([-–]\s*)SALA\s+(\S)', r'\1\2', t)
-
-        # "BL XX SALA N" → "BL XX - N" (SALA como separador)
-        t = _re.sub(r'(BL\s+\d+)\s+SALA\s+(\S)', r'\1 - \2', t)
-
-        # "BL XX/NOME" → "BL XX - NOME" (barra como separador)
-        t = _re.sub(r'(BL\s+\d+)/(.+)', r'\1 - \2', t)
-
-        # Remove zeros à esquerda no número de sala: "BL 01 - 02" → "BL 01 - 2"
-        t = _re.sub(r'(-\s*)0+(\d+\s*$)', lambda m: m.group(1) + m.group(2), t)
-
-        return _re.sub(r'\s+', ' ', t).strip()
-
-    # Mapas de resolução: todos apontam para o identificador canônico (sigla ou nome)
-    _exact: dict[str, str] = {}   # chave → identificador canônico
-    _suf: dict[str, str] = {}     # sufixo-de-bloco → identificador canônico
-
-    for a in ambientes_db:
-        canon = a.sigla or a.nome
-        if a.sigla:
-            _exact[a.sigla.upper()] = canon
-        _exact[a.nome.upper()] = canon
-        _exact[a.nome.upper().replace(" ", "").replace("-", "")] = canon
-        for ident in filter(None, [a.sigla, a.nome]):
-            suf = _strip_bloco(ident)
-            if suf:
-                _suf.setdefault(suf, canon)
-
-    def _resolve_sigla(raw: str) -> str:
-        """Resolve string bruta → identificador canônico do ambiente (sigla ou nome)."""
-        if not raw:
-            return raw
-        s = raw.strip()
-        key = s.upper()
-
-        # 1. Match exato
-        if key in _exact:
-            return _exact[key]
-        # 2. Sem espaços/hífens
-        if key.replace(" ", "").replace("-", "") in _exact:
-            return _exact[key.replace(" ", "").replace("-", "")]
-        # 3. Sufixo do bloco (ex: "CAD/CAM/CAE" → "BL1-CAD/CAM/CAE")
-        suf = _strip_bloco(s)
-        if suf and suf in _suf:
-            return _suf[suf]
-
-        # 4. Normaliza o valor bruto e tenta novamente
-        norm = _normalize_raw(s)
-        nkey = norm.upper()
-        if nkey in _exact:
-            return _exact[nkey]
-        if nkey.replace(" ", "").replace("-", "") in _exact:
-            return _exact[nkey.replace(" ", "").replace("-", "")]
-        suf2 = _strip_bloco(norm)
-        if suf2 and suf2 in _suf:
-            return _suf[suf2]
-
-        # 5. Fallback
-        return s
+    _resolve_sigla = resolvedor_salas(todos_ambientes)
 
     # Trata strings vazias igual a NULL e usa Evento.sala como terceiro fallback
     # para aulas importadas do Excel onde aula.ambiente e aula.sala ficam vazios
@@ -376,10 +406,10 @@ async def ocupacao(
     rows = res_aulas.fetchall()
 
     # Blocos disponíveis (para filtro no front)
-    blocos = sorted({a.bloco for a in ambientes_db if a.bloco})
+    blocos = sorted({a.bloco for a in todos_ambientes if a.bloco})
 
-    # Extras: valores que não resolvem para nenhum ambiente cadastrado
-    ids_cadastrados = {(a.sigla or a.nome).upper() for a in ambientes_db}
+    # Extras: valores que não resolvem para nenhum ambiente cadastrado (de qualquer bloco)
+    ids_cadastrados = {(a.sigla or a.nome).upper() for a in todos_ambientes}
     ids_resolvidos = {_resolve_sigla((r.sala_efetiva or "").strip()).upper() for r in rows if r.sala_efetiva}
     extras = sorted(ids_resolvidos - ids_cadastrados)
 
@@ -392,7 +422,7 @@ async def ocupacao(
     for r in rows:
         sala_raw = (r.sala_efetiva or "").strip()
         nome_ambiente = _resolve_sigla(sala_raw)  # resolve para o identificador canônico (sigla)
-        turno = r.turno or _turno_from_hora(r.horario_inicio)
+        turno = turno_canonico(r.turno, r.horario_inicio)  # planilhas gravam MATUTINO, NOTURNO...
         ocupacoes.append({
             "ambiente": nome_ambiente,
             "data": r.data.isoformat() if r.data else None,
