@@ -6,7 +6,7 @@ import { relatoriosApi, professoresApi, eventosApi, pagamentosApi, contratosApi,
 import { getCurrentUser } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
 import { toast } from "sonner";
-import { Download, FileSpreadsheet, Users, BookOpen, Database, ShoppingBag, History, Receipt, ListChecks, CreditCard, CheckCircle2, RotateCcw, X, AlertCircle, TrendingUp, Clock, Wallet, ChevronDown, ChevronRight, FileX, Mail, Loader2 } from "lucide-react";
+import { Download, FileSpreadsheet, Users, BookOpen, Database, ShoppingBag, History, Receipt, ListChecks, CreditCard, CheckCircle2, RotateCcw, X, AlertCircle, TrendingUp, Clock, Wallet, ChevronDown, ChevronRight, FileX, Mail, Loader2, Search } from "lucide-react";
 
 const TIPOS_CONTRATO_PAG = ["PJ", "RPA", "Inclusão em Folha"];
 
@@ -268,6 +268,7 @@ export default function RelatoriosPage() {
   const [notifCarregando, setNotifCarregando] = useState(false);
   const [notifLista, setNotifLista] = useState<any[]>([]); // lista de docentes para envio
   const [notifRemovidosIds, setNotifRemovidosIds] = useState<Set<number>>(new Set());
+  const [notifBusca, setNotifBusca] = useState("");
 
   async function carregarPreviewNotif(dataIni: string, dataFim: string) {
     if (!dataIni || !dataFim) return;
@@ -1377,6 +1378,7 @@ export default function RelatoriosPage() {
                 setNotifResultado(null);
                 setNotifLista([]);
                 setNotifRemovidosIds(new Set());
+                setNotifBusca("");
                 setNotifModalAberto(true);
                 carregarPreviewNotif(ini, fim);
               }}
@@ -1545,6 +1547,31 @@ export default function RelatoriosPage() {
                       </span>
                     )}
                   </div>
+                  {notifLista.length > 0 && (
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <div className="relative flex-1">
+                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+                        <input
+                          className="w-full h-8 pl-7 pr-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
+                          placeholder="Buscar docente..."
+                          value={notifBusca}
+                          onChange={e => setNotifBusca(e.target.value)}
+                        />
+                      </div>
+                      <button
+                        onClick={() => setNotifRemovidosIds(new Set())}
+                        className="h-8 px-2.5 text-xs border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50"
+                      >
+                        Marcar todos
+                      </button>
+                      <button
+                        onClick={() => setNotifRemovidosIds(new Set(notifLista.map((p: any) => p.id)))}
+                        className="h-8 px-2.5 text-xs border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50"
+                      >
+                        Desmarcar todos
+                      </button>
+                    </div>
+                  )}
                   <div className="border border-gray-200 rounded-lg overflow-hidden max-h-52 overflow-y-auto">
                     {notifCarregando ? (
                       <div className="flex items-center justify-center gap-2 py-6 text-gray-400 text-xs">
@@ -1557,29 +1584,28 @@ export default function RelatoriosPage() {
                     ) : (
                       <table className="w-full text-xs">
                         <tbody>
-                          {notifLista.map((prof: any) => {
-                            const removido = notifRemovidosIds.has(prof.id);
+                          {notifLista
+                            .filter((prof: any) => !notifBusca || prof.nome.toLowerCase().includes(notifBusca.toLowerCase()))
+                            .map((prof: any) => {
+                            const marcado = !notifRemovidosIds.has(prof.id);
+                            const alternar = () => setNotifRemovidosIds(prev => {
+                              const next = new Set(prev);
+                              if (marcado) next.add(prof.id); else next.delete(prof.id);
+                              return next;
+                            });
                             return (
-                              <tr key={prof.id} className={`border-b last:border-0 ${removido ? "opacity-40 bg-gray-50" : "bg-white"}`}>
-                                <td className="px-3 py-2 font-medium text-gray-800 truncate max-w-[180px]">{prof.nome}</td>
+                              <tr key={prof.id} onClick={alternar}
+                                className={`border-b last:border-0 cursor-pointer ${marcado ? "bg-white hover:bg-blue-50/40" : "bg-gray-50 text-gray-400 hover:bg-gray-100"}`}>
+                                <td className="pl-3 py-2 w-6">
+                                  <input type="checkbox" checked={marcado} onChange={alternar} onClick={e => e.stopPropagation()}
+                                    className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 cursor-pointer" />
+                                </td>
+                                <td className={`px-2 py-2 font-medium truncate max-w-[180px] ${marcado ? "text-gray-800" : ""}`}>{prof.nome}</td>
                                 <td className="px-2 py-2 text-gray-400 truncate max-w-[140px]">
                                   {prof.tem_email ? prof.email : <span className="text-amber-500 italic">sem e-mail</span>}
                                 </td>
                                 <td className="px-2 py-2 text-center tabular-nums">
                                   <span className="px-1.5 py-0.5 bg-red-50 text-red-600 rounded font-semibold">{prof.total_aulas}</span>
-                                </td>
-                                <td className="px-2 py-2 text-center">
-                                  <button
-                                    title={removido ? "Incluir novamente" : "Remover deste disparo"}
-                                    onClick={() => setNotifRemovidosIds(prev => {
-                                      const next = new Set(prev);
-                                      if (removido) next.delete(prof.id); else next.add(prof.id);
-                                      return next;
-                                    })}
-                                    className={`p-1 rounded transition-colors ${removido ? "text-blue-500 hover:bg-blue-50" : "text-gray-300 hover:text-red-500 hover:bg-red-50"}`}
-                                  >
-                                    {removido ? <CheckCircle2 className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
-                                  </button>
                                 </td>
                               </tr>
                             );
