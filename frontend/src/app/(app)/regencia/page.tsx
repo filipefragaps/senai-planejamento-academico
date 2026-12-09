@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { getCurrentUser } from "@/lib/auth";
 import {
   Search, X, TrendingUp, CheckCircle, AlertTriangle, Zap, Download, ArrowUpDown, Info, ChevronDown, EyeOff, Eye,
-  Upload, BookOpen, CalendarCheck, FileQuestion, Clock, Maximize2, Coins,
+  Upload, BookOpen, CalendarCheck, FileQuestion, Clock, Maximize2, Coins, SlidersHorizontal,
 } from "lucide-react";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -2148,55 +2148,76 @@ export default function RegenciaPage() {
         })}
       </div>
 
-      {/* Filtros de Quadro e Modalidade */}
-      <div className="card px-4 py-3 flex items-center gap-3 flex-wrap">
-        {/* Quadro / Extraquadro */}
-        <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
-          {([
-            { key: "todos",       label: "Todos" },
-            { key: "quadro",      label: "Quadro" },
-            { key: "extraquadro", label: "Extraquadro" },
-          ] as const).map(({ key, label }) => (
-            <button
-              key={key}
-              onClick={() => setFiltroQuadro(key)}
-              className={cn(
-                "px-3 py-1 rounded-md text-xs font-medium transition-all",
-                filtroQuadro === key
-                  ? key === "quadro"
-                    ? "bg-blue-600 text-white shadow"
-                    : key === "extraquadro"
-                    ? "bg-amber-500 text-white shadow"
-                    : "bg-white text-gray-800 shadow"
-                  : "text-gray-500 hover:text-gray-800"
+      {/* Filtros */}
+      {(() => {
+        const ativos = (filtroQuadro !== "quadro" ? 1 : 0) + (filtroModalidades.length > 0 ? 1 : 0) + (filtroArea ? 1 : 0) + (filtroCoord ? 1 : 0);
+        const campo = "h-9 w-full rounded-lg border bg-white px-3 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100";
+        const ativo = "border-blue-300 bg-blue-50 text-blue-800";
+        return (
+          <div className="card px-4 py-3">
+            <div className="mb-2.5 flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-gray-400" />
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Filtros</span>
+              {ativos > 0 && (
+                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-700">{ativos} ativo{ativos > 1 ? "s" : ""}</span>
               )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+              {ativos > 0 && (
+                <button
+                  onClick={() => { setFiltroQuadro("quadro"); setFiltroModalidades([]); setFiltroArea(""); setFiltroCoord(""); }}
+                  className="ml-auto flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700"
+                >
+                  <X className="h-3.5 w-3.5" /> Limpar filtros
+                </button>
+              )}
+            </div>
 
-        {/* Modalidade — multi-select dropdown */}
-        <div ref={modalidadeRef} className="relative">
-          <button
-            onClick={() => setModalidadeOpen(o => !o)}
-            className={cn(
-              "input text-sm py-1.5 px-3 min-w-[280px] flex items-center justify-between gap-2 text-left",
-              filtroModalidades.length > 0 && "border-blue-400 bg-blue-50"
-            )}
-          >
-            <span className="truncate text-gray-700">
-              {filtroModalidades.length === 0
-                ? "Todas as modalidades"
-                : filtroModalidades.length === 1
-                ? filtroModalidades[0]
-                : `${filtroModalidades.length} modalidades selecionadas`}
-            </span>
-            <ChevronDown className={cn("h-4 w-4 text-gray-400 shrink-0 transition-transform", modalidadeOpen && "rotate-180")} />
-          </button>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {/* Vínculo */}
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-500">Vínculo</label>
+                <div className="grid h-9 grid-cols-3 gap-1 rounded-lg bg-gray-100 p-1">
+                  {([
+                    { key: "todos",       label: "Todos" },
+                    { key: "quadro",      label: "Quadro" },
+                    { key: "extraquadro", label: "Extraquadro" },
+                  ] as const).map(({ key, label }) => (
+                    <button
+                      key={key}
+                      onClick={() => setFiltroQuadro(key)}
+                      className={cn(
+                        "rounded-md text-xs font-medium transition-all",
+                        filtroQuadro === key
+                          ? key === "quadro" ? "bg-blue-600 text-white shadow-sm"
+                            : key === "extraquadro" ? "bg-amber-500 text-white shadow-sm"
+                            : "bg-white text-gray-800 shadow-sm"
+                          : "text-gray-500 hover:text-gray-800"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
+              {/* Modalidade — multi-select */}
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-500">Modalidade</label>
+                <div ref={modalidadeRef} className="relative">
+                  <button
+                    onClick={() => setModalidadeOpen(o => !o)}
+                    className={cn(campo, "flex items-center justify-between gap-2 text-left", filtroModalidades.length > 0 && ativo)}
+                  >
+                    <span className="truncate">
+                      {filtroModalidades.length === 0
+                        ? "Todas as modalidades"
+                        : filtroModalidades.length === 1
+                        ? filtroModalidades[0]
+                        : `${filtroModalidades.length} modalidades`}
+                    </span>
+                    <ChevronDown className={cn("h-4 w-4 shrink-0 text-gray-400 transition-transform", modalidadeOpen && "rotate-180")} />
+                  </button>
           {modalidadeOpen && (
-            <div className="absolute top-full left-0 mt-1 z-30 bg-white border rounded-lg shadow-lg w-[360px] py-1 max-h-72 overflow-y-auto">
+            <div className="absolute top-full left-0 mt-1 z-30 bg-white border rounded-lg shadow-lg w-[min(360px,90vw)] py-1 max-h-72 overflow-y-auto">
               <div className="flex items-center justify-between px-3 py-1.5 border-b sticky top-0 bg-white">
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Modalidades</span>
                 {filtroModalidades.length > 0 && (
@@ -2222,50 +2243,49 @@ export default function RegenciaPage() {
               ))}
             </div>
           )}
-        </div>
+                </div>
+              </div>
 
-        {/* Área — select simples */}
-        {areasDisponiveis.length > 0 && (
-          <select
-            value={filtroArea}
-            onChange={e => setFiltroArea(e.target.value)}
-            className={cn("input text-sm py-1.5 px-3", filtroArea && "border-indigo-400 bg-indigo-50 text-indigo-800")}
-          >
-            <option value="">Todas as áreas</option>
-            {areasDisponiveis.map(a => (
-              <option key={a} value={a}>{a}</option>
-            ))}
-            <option value="__sem_area__">Sem área</option>
-          </select>
-        )}
+              {/* Área */}
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-500">Área</label>
+                <select
+                  value={filtroArea}
+                  onChange={e => setFiltroArea(e.target.value)}
+                  disabled={areasDisponiveis.length === 0}
+                  className={cn(campo, filtroArea && ativo, "disabled:opacity-50")}
+                >
+                  <option value="">Todas as áreas</option>
+                  {areasDisponiveis.map(a => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                  <option value="__sem_area__">Sem área</option>
+                </select>
+              </div>
 
-        {/* Coordenação (organograma em Professores) */}
-        {coordenacoes.length > 0 && (
-          <select
-            value={filtroCoord}
-            onChange={e => setFiltroCoord(e.target.value)}
-            className={cn("input text-sm py-1.5 px-3", filtroCoord && "border-indigo-400 bg-indigo-50 text-indigo-800")}
-            title="Coordenações do organograma (Professores → Organograma)"
-          >
-            <option value="">Todas as coordenações</option>
-            {coordenacoes.map(c => (
-              <option key={c.id} value={String(c.id)}>
-                {c.nome}{c.responsavel ? ` — ${c.responsavel.nome}` : ""}
-              </option>
-            ))}
-            <option value="__sem_coord__">Sem coordenação</option>
-          </select>
-        )}
-
-        {(filtroQuadro !== "todos" || filtroModalidades.length > 0 || filtroArea || filtroCoord) && (
-          <button
-            onClick={() => { setFiltroQuadro("todos"); setFiltroModalidades([]); setFiltroArea(""); setFiltroCoord(""); }}
-            className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700"
-          >
-            <X className="h-3.5 w-3.5" /> Limpar
-          </button>
-        )}
-      </div>
+              {/* Coordenação (organograma em Professores) */}
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-gray-500">Coordenação</label>
+                <select
+                  value={filtroCoord}
+                  onChange={e => setFiltroCoord(e.target.value)}
+                  disabled={coordenacoes.length === 0}
+                  className={cn(campo, filtroCoord && ativo, "disabled:opacity-50")}
+                  title={coordenacoes.length === 0 ? "Cadastre coordenações em Professores → Organograma" : undefined}
+                >
+                  <option value="">{coordenacoes.length === 0 ? "Nenhuma cadastrada" : "Todas as coordenações"}</option>
+                  {coordenacoes.map(c => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.nome}{c.responsavel ? ` — ${c.responsavel.nome}` : ""}
+                    </option>
+                  ))}
+                  <option value="__sem_coord__">Sem coordenação</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Barra de busca + controles */}
       <div className="flex items-center gap-3 flex-wrap">
