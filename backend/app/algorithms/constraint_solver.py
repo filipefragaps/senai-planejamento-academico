@@ -249,6 +249,11 @@ async def encontrar_professor_alternativo(
         if await verificar_conflito_professor(prof.id, data, h_ini, h_fim, db):
             continue
 
+        # Indisponibilidade em data específica (férias, viagem...)
+        from app.services import indisponibilidade as indisp_svc
+        if indisp_svc.conflito((await indisp_svc.carregar(db, [prof.id], data, data)).get(prof.id), data, h_ini, h_fim):
+            continue
+
         res_at2 = await db.execute(
             select(Atuacao).where(
                 and_(Atuacao.professor_id == prof.id, Atuacao.disciplina == evento.disciplina)

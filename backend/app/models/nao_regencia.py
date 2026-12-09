@@ -1,8 +1,8 @@
 """Gestão da Não Regência Docente: projetos e atividades fora da sala de aula, alocação de professores,
 entregas, apontamento de horas e histórico. Módulo independente: só lê professores, aulas e calendário."""
-from datetime import date, datetime
+from datetime import date, datetime, time
 from sqlalchemy import (
-    JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, func,
+    JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, Time, func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 from app.database import Base
@@ -168,6 +168,9 @@ class NrAfastamento(Base):
     tipo: Mapped[str] = mapped_column(String(50), nullable=False)
     data_inicio: Mapped[date] = mapped_column(Date, nullable=False)
     data_fim: Mapped[date] = mapped_column(Date, nullable=False)
+    # Nulos = dia inteiro; preenchidos = indisponível só nessa faixa de horário em cada dia do período
+    horario_inicio: Mapped[time | None] = mapped_column(Time, nullable=True)
+    horario_fim: Mapped[time | None] = mapped_column(Time, nullable=True)
     observacao: Mapped[str | None] = mapped_column(Text)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -20,6 +20,8 @@ async def _aplicar_migracoes(engine) -> None:
         return stmt
 
     alter_stmts = [
+        "ALTER TABLE nr_afastamentos ADD COLUMN horario_inicio TIME",
+        "ALTER TABLE nr_afastamentos ADD COLUMN horario_fim TIME",
         "ALTER TABLE professores ADD COLUMN coordenacao_id INTEGER",
         "ALTER TABLE cursos ADD COLUMN tipo VARCHAR(50) DEFAULT 'Habilitação Técnica'",
         "ALTER TABLE atuacoes ADD COLUMN modalidade VARCHAR(50)",

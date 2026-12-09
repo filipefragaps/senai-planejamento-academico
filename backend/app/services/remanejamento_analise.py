@@ -222,7 +222,9 @@ async def carregar_universo(db: AsyncSession, ini: date, fim: date, hoje: date, 
     afast: dict[int, list] = defaultdict(list)
     for a in (await db.execute(select(NrAfastamento).where(and_(
             NrAfastamento.data_fim >= ini, NrAfastamento.data_inicio <= horizonte)))).scalars().all():
-        afast[a.professor_id].append((a.data_inicio, a.data_fim, a.tipo))
+        afast[a.professor_id].append((a.data_inicio, a.data_fim, a.tipo,
+                                      _min(a.horario_inicio) if a.horario_inicio else None,
+                                      _min(a.horario_fim) if a.horario_fim else None))
 
     # Não regência: vínculos oficiais (aprovada/encerrada) + outras alocações institucionais
     from app.services.nao_regencia import VINCULO_OFICIAL, fim_efetivo_vinculo, horas_semanais_em, vigente
@@ -316,8 +318,10 @@ def _sobrepoe(janelas: list[tuple[int, int, int]], s: Slot) -> bool:
     return any(d == s.data.weekday() and a < s.hf and s.hi < b for d, a, b in janelas)
 
 
-def _afastado(u: Universo, pid: int, d: date) -> bool:
-    return any(a <= d <= b for a, b, _ in u.afast.get(pid, []))
+def _afastado(u: Universo, pid: int, s: "Slot") -> bool:
+    """Indisponível no encontro: dia inteiro, ou faixa de horário que se sobrepõe ao encontro."""
+    return any(a <= s.data <= b and (hi is None or hf is None or (hi < s.hf and s.hi < hf))
+               for a, b, _t, hi, hf in u.afast.get(pid, []))
 
 
 def motivo_inelegivel(u: Universo, pid: int, uc: UnidadeCurricular, slots: list[Slot], params: dict,
@@ -339,7 +343,7 @@ def motivo_inelegivel(u: Universo, pid: int, uc: UnidadeCurricular, slots: list[
     for s in slots:
         if not _cobre(u.disp[pid], s) or _sobrepoe(u.indisp.get(pid, []), s):
             return "fora da disponibilidade cadastrada"
-        if _afastado(u, pid, s.data):
+        if _afastado(u, pid, s):
             return "afastado no período"
     return None
 
@@ -761,7 +765,7 @@ def montar_relatorio(u: Universo, params: dict, novo: dict, candidatos_rel: dict
             "meta_pct": meta, "distancia_antes": round(pa - meta, 1), "distancia_depois": round(pd - meta, 1),
             "situacao_depois": situacao, "alterado": pid in afetados, "mensal": mensal_,
             "nr_semanal_media": round(nr_med, 1),
-            "afastamentos": [{"inicio": a.isoformat(), "fim": b.isoformat(), "tipo": t} for a, b, t in u.afast.get(pid, [])],
+            "afastamentos": [{"inicio": a.isoformat(), "fim": b.isoformat(), "tipo": t} for a, b, t, *_ in u.afast.get(pid, [])],
             "sem_disponibilidade_cadastrada": not u.disp.get(pid),
         })
     docentes.sort(key=lambda d: (not d["alterado"], d["nome"]))
@@ -945,7 +949,8 @@ async def hash_dados(db: AsyncSession, plano_aulas: list[dict], prof_ids: list[i
     if prof_ids:
         res = await db.execute(select(NrAfastamento).where(NrAfastamento.professor_id.in_(prof_ids)))
         for x in res.scalars().all():
-            linhas.append(["af", x.id, x.professor_id, x.data_inicio.isoformat(), x.data_fim.isoformat()])
+            linhas.append(["af", x.id, x.professor_id, x.data_inicio.isoformat(), x.data_fim.isoformat(),
+                           str(x.horario_inicio), str(x.horario_fim)])
     linhas.sort(key=lambda l: json.dumps(l, default=str))
     return hashlib.sha256(json.dumps(linhas, default=str).encode()).hexdigest()
 

@@ -30,6 +30,7 @@ from app.algorithms.constraint_solver import (
     verificar_disponibilidade_professor,
 )
 from app.services.regencia import calcular_regencia_professor, META_REGENCIA_MENSALISTA
+from app.services import indisponibilidade as indisp_svc
 
 
 @dataclass
@@ -402,6 +403,8 @@ async def gerar_planejamento(
     professor_datas_planejadas: dict[int, set[date]] = {}
     # Datas já ocupadas por qualquer UC neste evento (um evento tem horário único — 1 UC/data)
     datas_ocupadas: set[date] = set()
+    # Indisponibilidades em datas específicas (férias, viagem...) de todos os professores
+    indisp = await indisp_svc.carregar(db, None, date(2000, 1, 1), date(2100, 12, 31))
 
     def _so_sabado(it: dict) -> bool:
         # No Ensino Superior, UC com dia fixo no sábado é "sobra" de dias úteis:
@@ -547,6 +550,7 @@ async def gerar_planejamento(
                         f"Prof. {prof_direto.nome} selecionado manualmente — "
                         "habilitação ou disponibilidade não cadastrada para esta UC."
                     )
+            # (indisponibilidade em datas específicas: avisada no passo 5c, sobre as datas finais)
             # Aviso se o professor escolhido já está alocado em outra UC nas mesmas datas
             if cand and datas_uc:
                 datas_choque = professor_datas_planejadas.get(cand["professor"].id, set()).intersection(datas_uc)
@@ -559,8 +563,13 @@ async def gerar_planejamento(
         if cand is None and candidatos:
             # Seleção por score: filtra conflito de banco E conflito intra-planejamento
             sem_conflito = []
+            n_indisp = 0
             for c in candidatos:
                 tem_conflito = False
+                if datas_uc and indisp_svc.datas_em_conflito(
+                        indisp.get(c["professor"].id), datas_uc, evento.horario_inicio, evento.horario_fim):
+                    n_indisp += 1  # férias/viagem/etc. em alguma data da UC: não é sugerido
+                    continue
                 if datas_uc:
                     # Conflito com aulas já salvas no banco em QUALQUER das datas planejadas
                     res_conf = await db.execute(
@@ -592,7 +601,9 @@ async def gerar_planejamento(
                 # Todos os candidatos têm conflito de agenda — não atribui ninguém
                 justificativa = (
                     f"Todos os {len(candidatos)} professor(es) habilitado(s) para esta UC já possuem "
-                    "aulas no mesmo horário em outras turmas. Atribua manualmente após reorganizar o calendário."
+                    "aulas no mesmo horário em outras turmas ou estão indisponíveis em datas da UC"
+                    f"{f' ({n_indisp} indisponível(is))' if n_indisp else ''}. "
+                    "Atribua manualmente após reorganizar o calendário."
                 )
                 alerta = "⚠ Sem professor disponível: todos os candidatos têm conflito de horário neste período."
             else:
@@ -697,6 +708,16 @@ async def gerar_planejamento(
     for a in alocacoes:
         if a.uc_id in _datas_pre:
             a.datas_aulas = sorted(_datas_pre[a.uc_id])
+
+    # 5c. Indisponibilidades nas datas finais (o passo 2 e os pré-requisitos podem ter mudado datas)
+    for a in alocacoes:
+        if a.professor_id and a.datas_aulas:
+            _ci = indisp_svc.datas_em_conflito(indisp.get(a.professor_id), a.datas_aulas,
+                                               evento.horario_inicio, evento.horario_fim)
+            if _ci:
+                _av = indisp_svc.aviso(a.professor_nome, _ci)
+                if not (a.alerta or "").startswith(_av):
+                    a.alerta = _av + (f" {a.alerta}" if a.alerta else "")
 
     # 6. Calcular regência projetada
     regencia_projetada = []

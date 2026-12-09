@@ -125,6 +125,12 @@ async def resolver_com_ortools(
     disponivel = [[False] * n_profs for _ in range(n_ucs)]
     nivel      = [[3]     * n_profs for _ in range(n_ucs)]
 
+    # Indisponibilidades em datas específicas (férias, viagem...): professor não pega UC com aula nesses dias
+    from app.services import indisponibilidade as indisp_svc
+    _todas_datas = [d for ud in ucs_datas for d in ud.get("datas", [])]
+    indisp = (await indisp_svc.carregar(db, [p.id for p in todos_profs], min(_todas_datas), max(_todas_datas))
+              if _todas_datas else {})
+
     for j, uc_data in enumerate(ucs_datas):
         uc: UnidadeCurricular = uc_data["uc"]
         datas: list[date] = uc_data.get("datas", [])
@@ -132,6 +138,9 @@ async def resolver_com_ortools(
         for i, prof in enumerate(todos_profs):
             hab, niv = await _checa_habilitacao_e_nivel(prof, uc, db)
             if not hab:
+                continue
+            if datas and indisp_svc.datas_em_conflito(indisp.get(prof.id), datas,
+                                                      evento.horario_inicio, evento.horario_fim):
                 continue
 
             nivel[j][i] = niv

@@ -169,6 +169,22 @@ async def alterar_aula_e_replaneja(
                         "motivo": "Professor com conflito de horário nesta data",
                     })
 
+    # Troca manual de professor: avisa (não bloqueia) indisponibilidade em datas específicas
+    _novo_prof = alteracoes.get("professor_id")
+    if _novo_prof:
+        from app.services import indisponibilidade as indisp_svc
+        _aulas = [aula, *aulas_replanejadas]
+        _ds = [a.data for a in _aulas]
+        _ind = (await indisp_svc.carregar(db, [_novo_prof], min(_ds), max(_ds))).get(_novo_prof)
+        for a in _aulas:
+            x = indisp_svc.conflito(_ind, a.data, a.horario_inicio, a.horario_fim)
+            if x:
+                conflitos.append({
+                    "aula_id": a.id,
+                    "data": a.data.isoformat(),
+                    "motivo": f"Professor indisponível nesta data ({x.tipo})",
+                })
+
     return {
         "aula_alterada": aula,
         "aulas_replanejadas": aulas_replanejadas,

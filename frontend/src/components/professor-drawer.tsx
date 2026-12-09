@@ -9,6 +9,7 @@ import {
   X, Plus, Trash2, Save, BookOpen, Clock, User, Loader2, Check, Grid3X3, Link, Camera,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { IndisponibilidadesProfessor } from "@/components/indisponibilidades-professor";
 
 const ESPECIALIDADES_OPTIONS = [
   "Elétrica", "Automação", "Mecânica", "Corte/Costura", "Design", "Movelaria",
@@ -881,6 +882,9 @@ export function ProfessorDrawer({ professor, onClose, onSaved, onDeleted }: Prop
                 </div>
               )}
             </section>
+
+            {/* ═══════════ DATAS INDISPONÍVEIS ═══════════ */}
+            {isEdit && <IndisponibilidadesProfessor professorId={professor.id} />}
 
             {/* ═══════════ UNIDADES CURRICULARES ═══════════ */}
             <section className="p-6">

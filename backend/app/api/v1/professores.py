@@ -194,10 +194,38 @@ async def ocupacao_professores(
             "sala": r.sala_efetiva,
         })
 
+    # Indisponibilidades em datas específicas (férias, viagem...) — um item por professor e dia
+    from datetime import timedelta as _td
+    from app.services import indisponibilidade as indisp_svc
+    indisponibilidades: list[dict] = []
+    ind = await indisp_svc.carregar(db, None, d_ini, d_fim)
+    if ind:
+        extra = (await db.execute(
+            select(Professor).where(Professor.id.in_(list(ind)), Professor.ativo == True)  # noqa: E712
+        )).scalars().all()
+        for p in extra:
+            profs_names.setdefault(p.id, p.nome)
+            if p.id not in profs_seen:
+                profs_ids.append(p.id)
+                profs_seen.add(p.id)
+        for pid, lista in ind.items():
+            if pid not in profs_names:
+                continue
+            for x in lista:
+                d = max(x.inicio, d_ini)
+                while d <= min(x.fim, d_fim):
+                    indisponibilidades.append({
+                        "professor_id": pid, "data": d.isoformat(), "tipo": x.tipo,
+                        "horario_inicio": f"{x.h_ini // 60:02d}:{x.h_ini % 60:02d}" if not x.dia_inteiro else None,
+                        "horario_fim": f"{x.h_fim // 60:02d}:{x.h_fim % 60:02d}" if not x.dia_inteiro else None,
+                        "observacao": x.observacao,
+                    })
+                    d += _td(days=1)
+
     # Ordena por nome de professor para exibição
     profs_ids.sort(key=lambda pid: profs_names.get(pid, ""))
     professores_lista = [{"id": pid, "nome": profs_names[pid]} for pid in profs_ids]
-    return {"professores": professores_lista, "ocupacoes": ocupacoes}
+    return {"professores": professores_lista, "ocupacoes": ocupacoes, "indisponibilidades": indisponibilidades}
 
 
 @router.get("/regencia", response_model=list[dict])
@@ -924,4 +952,172 @@ async def excluir_professor(
 
     # DELETE direto via SQL — deixa o banco executar ON DELETE CASCADE/SET NULL
     await db.execute(sa_delete(Professor).where(Professor.id == professor_id))
+    await db.commit()
+
+
+# ── Indisponibilidades em datas específicas (férias, viagem, compromisso...) ──────────────
+# Mesma tabela dos afastamentos da Não Regência: o que se cadastra aqui aparece lá e vice-versa.
+
+class IndisponibilidadeIn(BaseModel):
+    tipo: str
+    data_inicio: date
+    data_fim: date
+    horario_inicio: str | None = None  # "HH:MM"; nulos = dia inteiro
+    horario_fim: str | None = None
+    observacao: str | None = None
+
+
+def _ind_dict(a) -> dict:
+    from app.services.indisponibilidade import abate_carga
+    return {
+        "id": a.id, "professor_id": a.professor_id, "tipo": a.tipo,
+        "data_inicio": a.data_inicio.isoformat(), "data_fim": a.data_fim.isoformat(),
+        "horario_inicio": a.horario_inicio.strftime("%H:%M") if a.horario_inicio else None,
+        "horario_fim": a.horario_fim.strftime("%H:%M") if a.horario_fim else None,
+        "observacao": a.observacao, "abate_carga": abate_carga(a),
+    }
+
+
+def _validar_ind(data: IndisponibilidadeIn):
+    from datetime import time as _time
+    from app.services.indisponibilidade import TIPOS_INDISPONIBILIDADE
+    if data.tipo not in TIPOS_INDISPONIBILIDADE:
+        raise HTTPException(400, "Motivo inválido")
+    if data.data_fim < data.data_inicio:
+        raise HTTPException(400, "A data final é anterior à inicial")
+    hi = (data.horario_inicio or "").strip() or None
+    hf = (data.horario_fim or "").strip() or None
+    if (hi is None) != (hf is None):
+        raise HTTPException(400, "Informe o horário de início e de fim, ou marque o dia inteiro")
+    try:
+        t_ini = _time.fromisoformat(hi) if hi else None
+        t_fim = _time.fromisoformat(hf) if hf else None
+    except ValueError:
+        raise HTTPException(400, "Horário inválido")
+    if t_ini and t_fim <= t_ini:
+        raise HTTPException(400, "O horário final deve ser depois do inicial")
+    return t_ini, t_fim
+
+
+async def _aulas_impactadas(db: AsyncSession, professor_id: int, a) -> list[dict]:
+    """Aulas já gravadas do professor (titular ou 2º professor) que caem na indisponibilidade."""
+    from sqlalchemy import or_
+    from app.models.evento import Evento
+    from app.models.unidade_curricular import UnidadeCurricular
+    from app.services.indisponibilidade import conflito, de_registro
+    ind = de_registro(a)
+    rows = (await db.execute(
+        select(Aula, Evento.nome_turma, UnidadeCurricular.nome)
+        .join(Evento, Evento.id == Aula.evento_id)
+        .outerjoin(UnidadeCurricular, UnidadeCurricular.id == Aula.unidade_curricular_id)
+        .where(or_(Aula.professor_id == professor_id, Aula.professor2_id == professor_id),
+               Aula.data >= a.data_inicio, Aula.data <= a.data_fim,
+               Aula.status.notin_(["Cancelada", "Substituída", "Remarcada"]))
+        .order_by(Aula.data, Aula.horario_inicio)
+    )).all()
+    out = []
+    for aula, turma, uc in rows:
+        if conflito([ind], aula.data, aula.horario_inicio, aula.horario_fim):
+            out.append({
+                "aula_id": aula.id, "evento_id": aula.evento_id, "turma": turma,
+                "uc": uc or aula.uc_nome_original, "data": aula.data.isoformat(),
+                "horario": f"{aula.horario_inicio.strftime('%H:%M')}–{aula.horario_fim.strftime('%H:%M')}",
+                "status": aula.status,
+            })
+    return out
+
+
+@router.get("/{professor_id}/indisponibilidades")
+async def listar_indisponibilidades(
+    professor_id: int,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    from app.models.nao_regencia import NrAfastamento
+    from app.services import nao_regencia as nr
+    from app.services.indisponibilidade import TIPOS_INDISPONIBILIDADE, TIPOS_NAO_ABATEM_CARGA
+    regs = (await db.execute(
+        select(NrAfastamento).where(NrAfastamento.professor_id == professor_id)
+        .order_by(NrAfastamento.data_inicio.desc())
+    )).scalars().all()
+    return {
+        "itens": [_ind_dict(a) for a in regs],
+        "tipos": TIPOS_INDISPONIBILIDADE,
+        "tipos_nao_abatem": sorted(TIPOS_NAO_ABATEM_CARGA),
+        "pode_editar": nr.eh_gestao(user),
+    }
+
+
+async def _salvar_ind(db, user, professor_id: int, data: IndisponibilidadeIn, ind_id: int | None):
+    from app.models.nao_regencia import NrAfastamento
+    from app.services import nao_regencia as nr
+    if not nr.eh_gestao(user):
+        raise HTTPException(403, "Somente a gestão pode registrar indisponibilidades")
+    prof = await db.get(Professor, professor_id)
+    if not prof:
+        raise HTTPException(404, "Professor não encontrado")
+    t_ini, t_fim = _validar_ind(data)
+    if ind_id is None:
+        a = NrAfastamento(professor_id=professor_id)
+        db.add(a)
+    else:
+        a = await db.get(NrAfastamento, ind_id)
+        if not a or a.professor_id != professor_id:
+            raise HTTPException(404, "Indisponibilidade não encontrada")
+    a.tipo = data.tipo
+    a.data_inicio, a.data_fim = data.data_inicio, data.data_fim
+    a.horario_inicio, a.horario_fim = t_ini, t_fim
+    a.observacao = (data.observacao or "").strip() or None
+    await db.flush()
+    faixa = f" {t_ini.strftime('%H:%M')}–{t_fim.strftime('%H:%M')}" if t_ini else ""
+    nr.registrar(db, user, "afastamento", a.id, None, "criacao" if ind_id is None else "edicao",
+                 f"{prof.nome}: {a.tipo} {a.data_inicio.strftime('%d/%m/%Y')}–{a.data_fim.strftime('%d/%m/%Y')}{faixa}")
+    impactadas = await _aulas_impactadas(db, professor_id, a)
+    item = _ind_dict(a)
+    await db.commit()
+    return {"item": item, "aulas_impactadas": impactadas}
+
+
+@router.post("/{professor_id}/indisponibilidades", status_code=201)
+async def criar_indisponibilidade(
+    professor_id: int, data: IndisponibilidadeIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    return await _salvar_ind(db, user, professor_id, data, None)
+
+
+@router.put("/{professor_id}/indisponibilidades/{ind_id}")
+async def atualizar_indisponibilidade(
+    professor_id: int, ind_id: int, data: IndisponibilidadeIn,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    return await _salvar_ind(db, user, professor_id, data, ind_id)
+
+
+@router.get("/{professor_id}/indisponibilidades/{ind_id}/aulas")
+async def aulas_da_indisponibilidade(
+    professor_id: int, ind_id: int,
+    db: AsyncSession = Depends(get_db), _=Depends(get_current_user),
+):
+    from app.models.nao_regencia import NrAfastamento
+    a = await db.get(NrAfastamento, ind_id)
+    if not a or a.professor_id != professor_id:
+        raise HTTPException(404, "Indisponibilidade não encontrada")
+    return await _aulas_impactadas(db, professor_id, a)
+
+
+@router.delete("/{professor_id}/indisponibilidades/{ind_id}", status_code=204)
+async def excluir_indisponibilidade(
+    professor_id: int, ind_id: int,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    from app.models.nao_regencia import NrAfastamento
+    from app.services import nao_regencia as nr
+    if not nr.eh_gestao(user):
+        raise HTTPException(403, "Somente a gestão pode excluir indisponibilidades")
+    a = await db.get(NrAfastamento, ind_id)
+    if not a or a.professor_id != professor_id:
+        raise HTTPException(404, "Indisponibilidade não encontrada")
+    nr.registrar(db, user, "afastamento", a.id, None, "exclusao", f"{a.tipo} {a.data_inicio}")
+    await db.delete(a)
     await db.commit()

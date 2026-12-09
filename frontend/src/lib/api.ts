@@ -105,6 +105,18 @@ export const organogramaApi = {
     api.put("/organograma/vinculos", { professor_ids, coordenacao_id }).then((r) => r.data),
 };
 
+export type Indisponibilidade = {
+  id: number; professor_id: number; tipo: string; data_inicio: string; data_fim: string;
+  horario_inicio: string | null; horario_fim: string | null; observacao: string | null; abate_carga: boolean;
+};
+export type IndisponibilidadePayload = {
+  tipo: string; data_inicio: string; data_fim: string;
+  horario_inicio: string | null; horario_fim: string | null; observacao: string | null;
+};
+export type AulaImpactada = { aula_id: number; evento_id: number; turma: string; uc: string | null; data: string; horario: string; status: string };
+export type IndisponibilidadesResp = { itens: Indisponibilidade[]; tipos: string[]; tipos_nao_abatem: string[]; pode_editar: boolean };
+export type IndisponibilidadeSalva = { item: Indisponibilidade; aulas_impactadas: AulaImpactada[] };
+
 export const professoresApi = {
   listar: (params?: { ativo?: boolean; tipo?: string; coordenador?: boolean }) =>
     api.get("/professores/", { params }).then((r) => r.data),
@@ -132,6 +144,16 @@ export const professoresApi = {
     id: number,
     data: { dia_semana: number; horario_inicio: string; horario_fim: string; tipo: string }
   ) => api.post(`/professores/${id}/disponibilidades`, null, { params: data }).then((r) => r.data),
+  indisponibilidades: (id: number) =>
+    api.get(`/professores/${id}/indisponibilidades`).then((r) => r.data as IndisponibilidadesResp),
+  criarIndisponibilidade: (id: number, data: IndisponibilidadePayload) =>
+    api.post(`/professores/${id}/indisponibilidades`, data).then((r) => r.data as IndisponibilidadeSalva),
+  atualizarIndisponibilidade: (id: number, indId: number, data: IndisponibilidadePayload) =>
+    api.put(`/professores/${id}/indisponibilidades/${indId}`, data).then((r) => r.data as IndisponibilidadeSalva),
+  excluirIndisponibilidade: (id: number, indId: number) =>
+    api.delete(`/professores/${id}/indisponibilidades/${indId}`),
+  aulasDaIndisponibilidade: (id: number, indId: number) =>
+    api.get(`/professores/${id}/indisponibilidades/${indId}/aulas`).then((r) => r.data as AulaImpactada[]),
   removerDisponibilidade: (id: number, dispId: number) =>
     api.delete(`/professores/${id}/disponibilidades/${dispId}`),
   adicionarAtuacao: (id: number, disciplina: string, cursoId?: number, modalidade = "Habilitação Técnica") =>

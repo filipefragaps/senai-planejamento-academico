@@ -368,6 +368,14 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
                 h = (_minutos(a.horario_fim) - _minutos(a.horario_inicio)) / 60
                 horas_existentes[(a.professor_id, _semana(a.data))] += max(0.0, h)
 
+    # Indisponibilidades em datas específicas (férias, viagem...) de todos os professores
+    from app.services import indisponibilidade as indisp_svc
+    indisp = (await indisp_svc.carregar(db, None, min(todas_datas), max(todas_datas))) if todas_datas else {}
+
+    def indisp_em(pid: int, it: dict) -> list:
+        ev = it["evento"]
+        return indisp_svc.datas_em_conflito(indisp.get(pid), it["datas"], ev.horario_inicio, ev.horario_fim)
+
     def choca_com_gravadas(pid: int, it: dict) -> bool:
         ev = it["evento"]
         datas = set(it["datas"])
@@ -387,10 +395,13 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
         if not it["candidatos"]:
             motivo_base[i] = "Nenhum professor habilitado para esta UC (cadastre a atuação do professor)."
             continue
-        livres = [pid for pid in it["candidatos"] if pid == it["travado"] or not choca_com_gravadas(pid, it)]
+        livres = [pid for pid in it["candidatos"]
+                  if pid == it["travado"] or (not choca_com_gravadas(pid, it) and not indisp_em(pid, it))]
         if not livres:
+            n_ind = sum(1 for pid in it["candidatos"] if indisp_em(pid, it))
             motivo_base[i] = (f"Os {len(it['candidatos'])} professor(es) habilitado(s) já têm aula neste "
-                              "horário em outras turmas.")
+                              "horário em outras turmas" + (f" ou estão indisponíveis em datas da UC ({n_ind})" if n_ind else "")
+                              + ".")
             continue
         for pid in livres:
             x[(i, pid)] = model.NewBoolVar(f"x_{i}_{pid}")
@@ -487,7 +498,10 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
                 f"{c['percentual_regencia']:.1f}%, competência {c['nivel_competencia']}/5."
             )
             alerta = None
-            if c.get("manual"):
+            _ci = indisp_em(pid, it)
+            if _ci:
+                alerta = indisp_svc.aviso(p.nome, _ci)
+            elif c.get("manual"):
                 alerta = f"Prof. {p.nome} escolhido manualmente — habilitação não cadastrada para esta UC."
             elif not c.get("disponivel", True):
                 alerta = f"Prof. {p.nome} sem disponibilidade cadastrada neste horário. Verificar."
@@ -521,10 +535,13 @@ async def preview_lote(db: AsyncSession, curso_id: int | None, eventos_cfg: list
             "candidatos": [
                 {"professor_id": c["professor"].id, "nome": c["professor"].nome, "tipo": c["professor"].tipo,
                  "disponivel": c.get("disponivel", True),
-                 "conflito": choca_com_gravadas(c["professor"].id, it)}
+                 "conflito": choca_com_gravadas(c["professor"].id, it),
+                 "indisponivel": indisp_svc.descrever(indisp_em(c["professor"].id, it)) or None}
                 for c in sorted(it["candidatos"].values(), key=lambda c: -c["score"])
             ],
             "horas": round(n * it["horas_aula"], 1),
+            # Qualquer professor (habilitado ou não) indisponível em datas desta UC → descrição
+            "indisponiveis": {str(q): indisp_svc.descrever(indisp_em(q, it)) for q in indisp if indisp_em(q, it)},
             "pre_requisitos": [x.nome for x in ucs_por_curso.get(uc.curso_id, [])
                                if x.id in set(uc.pre_requisitos or [])],
             "primeira_aula": min(it["datas"]).isoformat() if it["datas"] else None,

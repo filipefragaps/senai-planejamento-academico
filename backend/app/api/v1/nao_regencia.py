@@ -2,7 +2,7 @@
 import base64
 import io
 import logging
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -130,6 +130,8 @@ class AfastamentoIn(BaseModel):
     tipo: str
     data_inicio: date
     data_fim: date
+    horario_inicio: Optional[time] = None  # nulos = dia inteiro
+    horario_fim: Optional[time] = None
     observacao: Optional[str] = None
 
 
@@ -1185,7 +1187,9 @@ async def listar_afastamentos(professor_id: Optional[int] = None, db: AsyncSessi
     if professor_id:
         q = q.where(NrAfastamento.professor_id == professor_id)
     return [{"id": a.id, "professor_id": a.professor_id, "professor_nome": a.professor.nome if a.professor else None,
-             "tipo": a.tipo, "data_inicio": _iso(a.data_inicio), "data_fim": _iso(a.data_fim), "observacao": a.observacao}
+             "tipo": a.tipo, "data_inicio": _iso(a.data_inicio), "data_fim": _iso(a.data_fim), "observacao": a.observacao,
+             "horario_inicio": a.horario_inicio.strftime("%H:%M") if a.horario_inicio else None,
+             "horario_fim": a.horario_fim.strftime("%H:%M") if a.horario_fim else None}
             for a in (await db.execute(q)).scalars().all()]
 
 
@@ -1194,6 +1198,9 @@ async def criar_afastamento(data: AfastamentoIn, db: AsyncSession = Depends(get_
     _exigir_gestao(user)
     if data.data_fim < data.data_inicio:
         raise HTTPException(400, "O fim do afastamento é anterior ao início")
+    if (data.horario_inicio is None) != (data.horario_fim is None) or (
+            data.horario_inicio and data.horario_fim <= data.horario_inicio):
+        raise HTTPException(400, "Informe o horário de início e de fim (fim depois do início), ou deixe o dia inteiro")
     prof = await db.get(Professor, data.professor_id)
     if not prof:
         raise HTTPException(400, "Professor não encontrado")

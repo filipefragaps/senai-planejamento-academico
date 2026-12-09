@@ -128,6 +128,14 @@ function GradeProfessores() {
 
   const professoresLista: any[] = data?.professores ?? [];
   const ocupacoes: any[] = data?.ocupacoes ?? [];
+  const indispIdx = useMemo(() => {
+    const m = new Map<string, any[]>();
+    for (const x of (data?.indisponibilidades ?? []) as any[]) {
+      const k = `${x.professor_id}|${x.data}`;
+      m.set(k, [...(m.get(k) ?? []), x]);
+    }
+    return m;
+  }, [data]);
 
   const idx = useMemo(() => {
     const m = new Map<number, Map<string, Map<string, any[]>>>();
@@ -147,8 +155,19 @@ function GradeProfessores() {
 
   function ProfCell({ profId, iso }: { profId: number; iso: string }) {
     const byTurno = idx.get(profId)?.get(iso);
+    const ind = indispIdx.get(`${profId}|${iso}`) ?? [];
+    const temAula = !!byTurno && Array.from(byTurno.values()).some((l) => l.length > 0);
     return (
-      <td className="border border-gray-200 p-0 align-top min-w-[130px]">
+      <td className="border border-gray-200 p-0 align-top min-w-[130px]"
+          style={ind.some((x: any) => !x.horario_inicio)
+            ? { backgroundImage: "repeating-linear-gradient(135deg, rgba(148,163,184,.14) 0 6px, transparent 6px 12px)" } : undefined}>
+        {ind.length > 0 && (
+          <div className={cn("px-1.5 py-0.5 text-[9px] font-semibold border-b",
+                temAula ? "bg-red-50 text-red-700 border-red-200" : "bg-slate-100 text-slate-600 border-slate-200")}
+               title={ind.map((x: any) => `${x.tipo}${x.observacao ? ` · ${x.observacao}` : ""}`).join(" | ")}>
+            {temAula && "⚠ "}Indisponível: {ind.map((x: any) => x.horario_inicio ? `${x.tipo} ${x.horario_inicio}–${x.horario_fim}` : x.tipo).join(", ")}
+          </div>
+        )}
         <div className="divide-y divide-gray-100">
           {TURNOS_PROF.map((turno) => {
             const aulas = byTurno?.get(turno) ?? [];

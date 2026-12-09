@@ -70,7 +70,7 @@ SITUACAO_ENTREGA = {
     "aprovada": "Aprovada", "devolvida": "Devolvida para ajustes",
 }
 SITUACAO_APONTAMENTO = {"rascunho": "Rascunho", "enviado": "Enviado", "aprovado": "Aprovado", "devolvido": "Devolvido"}
-TIPOS_AFASTAMENTO = ["Férias", "Licença médica", "Licença maternidade/paternidade", "Afastamento", "Capacitação", "Outro"]
+from app.services.indisponibilidade import TIPOS_INDISPONIBILIDADE as TIPOS_AFASTAMENTO, abate_carga  # noqa: E402
 
 # Perfis do sistema com papel de gestão/supervisão no módulo (acompanham tudo e aprovam alocações).
 PERFIS_GESTAO = {"admin", "coordenador", "analista"}
@@ -395,6 +395,8 @@ async def calcular(db: AsyncSession, ini: date, fim: date, f: Filtros, esc: Esco
     )).scalars().all()
     dias_afast: dict[int, set[date]] = defaultdict(set)
     for a in afast:
+        if not abate_carga(a):  # viagem, compromisso pessoal ou só parte do dia: bloqueia aula, não abate carga
+            continue
         for d in _datas(max(a.data_inicio, ini), min(a.data_fim, fim)):
             dias_afast[a.professor_id].add(d)
 

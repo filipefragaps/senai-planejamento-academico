@@ -1750,6 +1750,9 @@ async def gerar_otimizado(
     turno = _turno(evento)
     alocacoes_serial = []
     prof_map = {p.id: p for p in todos_profs}
+    from app.services import indisponibilidade as indisp_svc
+    _ds = [d for ud in ucs_datas_solver for d in ud["datas"]]
+    _indisp = await indisp_svc.carregar(db, None, min(_ds), max(_ds)) if _ds else {}
 
     for uc_data in ucs_datas_solver:
         uc = uc_data["uc"]
@@ -1779,6 +1782,12 @@ async def gerar_otimizado(
             "alerta": alertas_solver.get(uc.id),
             "score": 0.0,
         })
+        # Datas finais podem ter mudado depois do solver: avisa indisponibilidade (férias, viagem...)
+        if prof_id and datas_uc:
+            _ci = indisp_svc.datas_em_conflito(_indisp.get(prof_id), datas_uc, evento.horario_inicio, evento.horario_fim)
+            if _ci:
+                _a = alocacoes_serial[-1]
+                _a["alerta"] = indisp_svc.aviso(prof.nome if prof else None, _ci) + (f" {_a['alerta']}" if _a["alerta"] else "")
 
     # ── Análise de impacto vs. estado atual ─────────────────────────────────────
     impacto = await calcular_impacto(

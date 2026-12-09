@@ -156,12 +156,18 @@ async def gerar_planejamento_seduc(db, evento, params: dict) -> dict:
         profs = {p.id: p for p in res_p.scalars().all()}
     prof_do_dia = {1: params.get("professor_dia1"), 2: params.get("professor_dia2")}
 
+    from app.services import indisponibilidade as indisp_svc
+    indisp = (await indisp_svc.carregar(db, prof_ids, min(s["data"] for s in sessoes), max(s["data"] for s in sessoes))
+              if prof_ids and sessoes else {})
+
     alocacoes = []
     for u in ucs:
         uc = uc_map[u.uc_id]
         ss = [s for s in sessoes if s["uc_id"] == u.uc_id]
         pid = prof_do_dia.get(u.dia)
         p = profs.get(pid) if pid else None
+        _ci = sorted({(s["data"], x.tipo) for s in ss
+                      if p and (x := indisp_svc.conflito(indisp.get(p.id), s["data"], s["inicio"], s["fim"]))})
         alocacoes.append({
             "uc_id": u.uc_id,
             "uc_nome": uc.nome,
@@ -175,7 +181,7 @@ async def gerar_planejamento_seduc(db, evento, params: dict) -> dict:
             "sessoes": [{"data": s["data"].isoformat(), "inicio": s["inicio"].strftime("%H:%M"),
                          "fim": s["fim"].strftime("%H:%M"), "minutos": s["minutos"]} for s in ss],
             "justificativa": f"SEDUC — Dia {u.dia}, {u.aulas_dia} aula(s)/dia",
-            "alerta": None if p else "Sem docente definido para o dia.",
+            "alerta": (indisp_svc.aviso(p.nome, _ci) if _ci else None) if p else "Sem docente definido para o dia.",
             "score": 0.0,
             "dia": u.dia,
             "aulas_dia": u.aulas_dia,

@@ -28,6 +28,7 @@ type Alocacao = {
   professor_id: number | null; professor_nome: string | null; aulas_necessarias: number; datas_aulas: string[];
   justificativa: string; alerta: string | null; score: number; travado: boolean; candidatos: Candidato[];
   primeira_aula: string | null; ultima_aula: string | null; horas?: number; pre_requisitos?: string[];
+  indisponiveis?: Record<string, string>; // professor_id → "12/01, 13/01 (Férias)"
 };
 type EventoProposta = { evento_id: number; nome_turma: string; modulo: string | null; motor?: "otimizado" | "padrao"; alocacoes: Alocacao[];
   ead_fora?: { uc_id: number; uc_nome: string; carga_horaria: number }[] };
@@ -186,7 +187,7 @@ export default function PlanejamentoLotePage() {
         if (gravados[ev.evento_id] === "ok") { res[ev.evento_id] = "ok"; continue; }
         try {
           await api.post(`/planejamento/confirmar/${ev.evento_id}`, {
-            alocacoes: ev.alocacoes.map(({ candidatos, travado, primeira_aula, ultima_aula, horas, pre_requisitos, ...a }) => a),
+            alocacoes: ev.alocacoes.map(({ candidatos, travado, primeira_aula, ultima_aula, horas, pre_requisitos, indisponiveis, ...a }) => a),
             substituir_futuras: true,
           });
           res[ev.evento_id] = "ok";
@@ -597,13 +598,13 @@ export default function PlanejamentoLotePage() {
                                       <optgroup label="Habilitados para a UC">
                                         {[...a.candidatos].sort((p, q) => Number(!!p.conflito) - Number(!!q.conflito)).map((c) => (
                                           <option key={c.professor_id} value={c.professor_id}>
-                                            {c.nome} ({c.tipo}){c.conflito ? " · já tem aula neste horário" : c.disponivel ? "" : " · sem disponibilidade"}
+                                            {c.nome} ({c.tipo}){a.indisponiveis?.[String(c.professor_id)] ? ` · indisponível ${a.indisponiveis[String(c.professor_id)]}` : c.conflito ? " · já tem aula neste horário" : c.disponivel ? "" : " · sem disponibilidade"}
                                           </option>
                                         ))}
                                       </optgroup>
                                       <optgroup label="Outros professores (sem habilitação cadastrada)">
                                         {(todosProfessores as any[]).filter((p) => !a.candidatos.some((c) => c.professor_id === p.id)).map((p) => (
-                                          <option key={p.id} value={p.id}>{p.nome} ({p.tipo})</option>
+                                          <option key={p.id} value={p.id}>{p.nome} ({p.tipo}){a.indisponiveis?.[String(p.id)] ? ` · indisponível ${a.indisponiveis[String(p.id)]}` : ""}</option>
                                         ))}
                                       </optgroup>
                                     </select>
@@ -957,7 +958,9 @@ function aplicarTroca(prop: Proposta, eventoId: number, ucId: number, profId: nu
       if (choque) break;
     }
   }
+  const indisp = profId ? a.indisponiveis?.[String(profId)] : undefined;
   const alerta = !profId ? "⚠ Sem professor: retirado manualmente."
+    : indisp ? `⚠ Prof. ${nome} indisponível em ${indisp}.`
     : choque ? `⚠ Prof. ${nome} também está em ${choque} no mesmo dia e horário.`
     : cand?.conflito ? `⚠ Prof. ${nome} já tem aula gravada neste horário em outra turma.`
     : !cand ? `Prof. ${nome} escolhido manualmente — habilitação não cadastrada para esta UC.`
