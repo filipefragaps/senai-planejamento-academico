@@ -1924,16 +1924,16 @@ export default function EventosPage() {
                       </select>
                     </div>
                   </div>
+                  <div className="relative shrink-0 flex items-center gap-2">
                   {podeDeslocar && (
                     <button
                       onClick={() => setDeslocar({})}
-                      className="shrink-0 flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium border border-blue-200 hover:border-blue-300 rounded px-2 py-1 bg-blue-50 hover:bg-blue-100 transition-colors"
+                      className="flex items-center gap-1 text-xs text-gray-600 hover:text-gray-800 font-medium border border-gray-200 hover:border-gray-300 rounded px-2 py-1 bg-white hover:bg-gray-50 transition-colors"
                       title="Deslocar o planejamento gravado para uma nova data de início (evento inteiro ou uma UC e as seguintes)"
                     >
                       <CalendarClock className="h-3 w-3" /> Alterar início
                     </button>
                   )}
-                  <div className="relative shrink-0">
                     <button
                       onClick={() => { setLimparAberto((v) => !v); setExcluirEventoConfirm(false); setTransferirAberto(false); setTransferirBusca(""); setTransferirDestinoId(null); }}
                       disabled={apagarPlanejamentoMut.isPending}
