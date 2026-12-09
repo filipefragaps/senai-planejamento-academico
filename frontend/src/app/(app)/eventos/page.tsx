@@ -1136,6 +1136,23 @@ export default function EventosPage() {
     queryFn: () => eventosApi.listar(statusFiltro ? { status: statusFiltro } : undefined),
   });
 
+  // Link direto (ex.: vindo do Dashboard): /eventos?evento=123 abre o evento
+  const eventoDoLink = useRef<number | null>(null);
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get("evento"));
+    if (id) eventoDoLink.current = id;
+  }, []);
+  useEffect(() => {
+    const id = eventoDoLink.current;
+    if (!id || eventos.length === 0) return;
+    const ev = (eventos as Evento[]).find(e => e.id === id);
+    if (ev) {
+      eventoDoLink.current = null;
+      setEventoSelecionado(ev);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [eventos]);
+
   const { data: cronograma = [], isLoading: loadingCronograma } = useQuery({
     queryKey: ["cronograma", eventoSelecionado?.id],
     queryFn: () => planejamentoApi.cronograma({ evento_id: eventoSelecionado!.id, limit: 1000 }),

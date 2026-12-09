@@ -289,3 +289,22 @@ async def get_eficiencia(
             "eficiencia_pct": round(total_q / total_est * 100, 1) if total_est > 0 else 0.0,
         },
     }
+
+
+@router.get("/resumo")
+async def get_resumo(
+    periodo: str = "semana",
+    coordenacao_id: int | None = None,
+    excluir: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    _=Depends(get_current_user),
+):
+    """KPIs, pendências que pedem ação, semana, regência por coordenação e turmas."""
+    from app.services.dashboard_resumo import montar_resumo
+    from app.api.v1.professores import _ids_excluidos
+    return await montar_resumo(
+        db,
+        tipo_periodo="mes" if periodo == "mes" else "semana",
+        coordenacao_id=coordenacao_id,
+        excluidos=_ids_excluidos(excluir),
+    )

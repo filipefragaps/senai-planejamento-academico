@@ -219,6 +219,8 @@ export const aulasApi = {
 // Dashboard
 export const dashboardApi = {
   get: () => api.get("/dashboard/").then((r) => r.data),
+  resumo: (params: { periodo: "semana" | "mes"; coordenacao_id?: number; excluir?: string }) =>
+    api.get("/dashboard/resumo", { params }).then((r) => r.data as DashboardResumo),
   eficiencia: (ano?: number) =>
     api.get("/dashboard/eficiencia", { params: ano ? { ano } : undefined }).then((r) => r.data),
 };
@@ -623,4 +625,41 @@ export const crmApi = {
   metaSincronizar: (dias?: number) => api.post("/crm/meta/sincronizar", null, { params: dias ? { dias } : {} }).then((r) => r.data),
   /** Lê o investimento diário das campanhas nos Insights da Meta (exige ads_read no token) */
   metaSincronizarGastos: () => api.post("/crm/meta/gastos/sincronizar").then((r) => r.data),
+};
+
+// ── Dashboard: resumo ─────────────────────────────────────────────────────────
+export type ItemAtencao = { texto: string; detalhe: string; data: string; evento_id: number };
+export type BlocoAtencao = {
+  chave: string; titulo: string; severidade: "alta" | "media" | "baixa";
+  quantidade: number; link: string; itens: ItemAtencao[];
+};
+export type ProfFaixa = {
+  professor_id: number; nome: string; tipo: string; percentual: number; status: string; horas_contratadas: number | null;
+};
+export type EventoResumo = { evento_id: number; nome: string; detalhe: string; data_inicio: string; data_fim: string };
+export type DashboardResumo = {
+  periodo: { tipo: "semana" | "mes"; inicio: string; fim: string; inicio_anterior: string; fim_anterior: string };
+  kpis: {
+    regencia_media: number | null; regencia_anterior: number | null; regencia_n: number;
+    aulas_previstas: number; aulas_ocorridas: number; aulas_proximo_periodo: number;
+    docentes_fora_hoje: number; aulas_sem_docente: number; janela_dias: number;
+  };
+  atencao: BlocoAtencao[];
+  semana: {
+    inicio: string;
+    dias: { data: string; dia: string; aulas: number; sem_docente: number; hoje: boolean }[];
+    fora: { professor_id: number; nome: string; tipo: string; inicio: string; fim: string; horario: string | null; hoje: boolean }[];
+    salas_total: number; ocupacao_media: number | null;
+    pico: { dia: string; turno: string; pct: number; salas: number } | null;
+  };
+  regencia: {
+    por_coordenacao: { id: number | null; nome: string; media: number | null; n: number }[];
+    contagem: Record<string, number>;
+    abaixo: ProfFaixa[]; acima: ProfFaixa[]; n_abaixo: number; n_acima: number;
+  };
+  turmas: {
+    inicios: EventoResumo[]; terminos: EventoResumo[]; atrasadas: EventoResumo[];
+    n_inicios: number; n_terminos: number; n_atrasadas: number;
+  };
+  coordenacoes: { id: number; nome: string }[];
 };

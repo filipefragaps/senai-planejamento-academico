@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { dashboardApi, professoresApi, planejamentoApi } from "@/lib/api";
+import type { BlocoAtencao, DashboardResumo, ProfFaixa } from "@/lib/api";
 import { PageHeader } from "@/components/page-header";
-import { RegenciaBar } from "@/components/regencia-bar";
-import { StatusBadge } from "@/components/status-badge";
 import { cn } from "@/lib/utils";
 import {
-  Users, BookOpen, Calendar, TrendingUp, AlertTriangle, CheckCircle, X, Search,
+  AlertTriangle, ArrowDownRight, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, DoorOpen,
+  ExternalLink, Gauge, TrendingUp, UserX, X,
 } from "lucide-react";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -366,630 +368,544 @@ function ProfessorModal({
   );
 }
 
-// ── KPI Card ─────────────────────────────────────────────────────────────────
+// ── Peças visuais ─────────────────────────────────────────────────────────────
 
-function KpiCard({ title, value, subtitle, icon: Icon, color }: any) {
-  return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-gray-500">{title}</p>
-          <p className="text-3xl font-bold text-gray-900 mt-1">{value}</p>
-          {subtitle && <p className="text-xs text-gray-400 mt-1">{subtitle}</p>}
-        </div>
-        <div className={cn("p-3 rounded-full", color)}>
-          <Icon className="h-6 w-6 text-white" />
-        </div>
+type Tom = "neutro" | "bom" | "atencao" | "critico";
+const TOM_ICONE: Record<Tom, string> = {
+  neutro: "bg-blue-50 text-blue-600",
+  bom: "bg-green-50 text-green-600",
+  atencao: "bg-amber-50 text-amber-600",
+  critico: "bg-red-50 text-red-600",
+};
+
+function KpiTile({ label, value, sub, icon: Icon, tom = "neutro", delta, href }: {
+  label: string; value: React.ReactNode; sub?: React.ReactNode; icon: any; tom?: Tom;
+  delta?: number | null; href?: string;
+}) {
+  const corpo = (
+    <div className={cn("card p-4 h-full transition-shadow", href && "hover:shadow-md", tom === "critico" && "ring-1 ring-red-200")}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-medium text-gray-500">{label}</p>
+        <span className={cn("rounded-lg p-1.5", TOM_ICONE[tom])}><Icon className="h-4 w-4" /></span>
       </div>
+      <div className="mt-1 flex items-baseline gap-2">
+        <p className="text-2xl font-bold tabular-nums text-gray-900">{value}</p>
+        {delta != null && Math.abs(delta) >= 0.1 && (
+          <span className={cn("inline-flex items-center gap-0.5 text-xs font-medium", delta > 0 ? "text-green-700" : "text-red-700")}>
+            {delta > 0 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
+            {Math.abs(delta).toFixed(1)}
+          </span>
+        )}
+      </div>
+      {sub && <p className="mt-0.5 text-[11px] text-gray-400">{sub}</p>}
+    </div>
+  );
+  return href ? <Link href={href}>{corpo}</Link> : corpo;
+}
+
+function Painel({ titulo, sub, acao, children, className }: {
+  titulo: string; sub?: string; acao?: React.ReactNode; children: React.ReactNode; className?: string;
+}) {
+  return (
+    <section className={cn("card p-5", className)}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-gray-900">{titulo}</h2>
+          {sub && <p className="mt-0.5 text-xs text-gray-500">{sub}</p>}
+        </div>
+        {acao}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Segmentado<T extends string>({ valor, opcoes, onChange }: {
+  valor: T; opcoes: { v: T; label: string }[]; onChange: (v: T) => void;
+}) {
+  return (
+    <div className="inline-flex rounded-lg border bg-gray-50 p-0.5">
+      {opcoes.map(o => (
+        <button key={o.v} onClick={() => onChange(o.v)}
+          className={cn("rounded-md px-3 py-1 text-xs font-medium transition-colors",
+            valor === o.v ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-700")}>
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
 
-// ── Dashboard Page ────────────────────────────────────────────────────────────
+const linkEvento = (id: number) => `/eventos?evento=${id}`;
 
-// ── Eficiência de Produção ────────────────────────────────────────────────────
+// ── Precisa de atenção ────────────────────────────────────────────────────────
 
-function EficienciaChart({ dados }: { dados: any[] }) {
-  const maxCH = Math.max(...dados.map((d) => d.ch_estimada), 1);
-  const HEIGHT = 180;
-  const BAR_W = 36;
-  const GAP = 10;
-  const PAD_LEFT = 44;
-  const PAD_TOP = 36;
-  const PAD_BOTTOM = 28;
-  const totalW = PAD_LEFT + dados.length * (BAR_W + GAP);
-  const totalH = HEIGHT + PAD_TOP + PAD_BOTTOM;
+const SEV: Record<string, { dot: string; badge: string }> = {
+  alta: { dot: "bg-red-500", badge: "bg-red-50 text-red-700 border-red-200" },
+  media: { dot: "bg-amber-500", badge: "bg-amber-50 text-amber-700 border-amber-200" },
+  baixa: { dot: "bg-gray-400", badge: "bg-gray-50 text-gray-700 border-gray-200" },
+};
 
+function PainelAtencao({ blocos, janela }: { blocos: BlocoAtencao[]; janela: number }) {
+  const [aberto, setAberto] = useState<string | null>(null);
+  const pendentes = blocos.filter(b => b.quantidade > 0);
   return (
-    <svg
-      width="100%"
-      viewBox={`0 0 ${totalW} ${totalH}`}
-      style={{ display: "block" }}
-    >
-      {/* Linhas de grade */}
-      {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-        const y = PAD_TOP + HEIGHT * (1 - frac);
-        const val = Math.round(frac * maxCH);
-        return (
-          <g key={frac}>
-            <line x1={PAD_LEFT} y1={y} x2={totalW} y2={y} stroke="#e5e7eb" strokeWidth="1" />
-            <text x={PAD_LEFT - 4} y={y + 3} textAnchor="end" fontSize="9" fill="#9ca3af">
-              {val}h
-            </text>
-          </g>
-        );
-      })}
-
-      {dados.map((d, i) => {
-        const x = PAD_LEFT + i * (BAR_W + GAP);
-        const total = d.ch_estimada || 0;
-        const barH = HEIGHT * (total / maxCH);
-        const hQ   = total > 0 ? (d.ch_quadro / total) * barH : 0;
-        const hExt = total > 0 ? (d.ch_externos / total) * barH : 0;
-        const hNao = barH - hQ - hExt;
-        const yBase = PAD_TOP + HEIGHT;
-
-        const pctQ   = total > 0 ? Math.round(d.ch_quadro / total * 100) : 0;
-        const pctExt = total > 0 ? Math.round(d.ch_externos / total * 100) : 0;
-
-        return (
-          <g key={d.mes}>
-            {/* Não realizada — cinza (topo, resíduo de arredondamento) */}
-            {hNao > 0.5 && (
-              <rect x={x} y={yBase - barH} width={BAR_W} height={hNao} fill="#e5e7eb" />
-            )}
-            {/* Externos / Sem docente — âmbar */}
-            {hExt > 0.5 && (
-              <rect x={x} y={yBase - hQ - hExt} width={BAR_W} height={hExt} fill="#f59e0b" />
-            )}
-            {/* Horas externos dentro do segmento âmbar */}
-            {hExt > 20 && (
-              <text
-                x={x + BAR_W / 2} y={yBase - hQ - hExt / 2 + 3.5}
-                textAnchor="middle" fontSize="7" fill="white" fontWeight="700"
-              >
-                {Math.round(d.ch_externos)}h
-              </text>
-            )}
-            {/* Quadro — verde (base) */}
-            {hQ > 0.5 && (
-              <rect x={x} y={yBase - hQ} width={BAR_W} height={hQ} fill="#16a34a" />
-            )}
-            {/* Horas quadro dentro do segmento verde */}
-            {hQ > 20 && (
-              <text
-                x={x + BAR_W / 2} y={yBase - hQ / 2 + 3.5}
-                textAnchor="middle" fontSize="7" fill="white" fontWeight="700"
-              >
-                {Math.round(d.ch_quadro)}h
-              </text>
-            )}
-            {/* Contorno da barra total */}
-            {barH > 0 && (
-              <rect x={x} y={yBase - barH} width={BAR_W} height={barH}
-                fill="none" stroke="#d1d5db" strokeWidth="0.5" rx="1" />
-            )}
-
-            {/* % CLT (verde) — linha superior acima da barra */}
-            {total > 0 && (
-              <text
-                x={x + BAR_W / 2} y={yBase - barH - 17}
-                textAnchor="middle" fontSize="8.5" fill="#16a34a" fontWeight="700"
-              >
-                {pctQ}%
-              </text>
-            )}
-            {/* % Externos (âmbar) — linha inferior acima da barra */}
-            {total > 0 && (
-              <text
-                x={x + BAR_W / 2} y={yBase - barH - 5}
-                textAnchor="middle" fontSize="8.5" fill="#d97706" fontWeight="700"
-              >
-                {pctExt}%
-              </text>
-            )}
-
-            {/* Rótulo do mês */}
-            <text x={x + BAR_W / 2} y={yBase + PAD_BOTTOM - 2}
-              textAnchor="middle" fontSize="9" fill="#6b7280">
-              {d.label}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
+    <Painel titulo="Precisa de atenção" sub={`Próximos ${janela} dias · clique para ver os casos`}>
+      {pendentes.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 py-10 text-center">
+          <CheckCircle2 className="h-8 w-8 text-green-500" />
+          <p className="text-sm font-medium text-gray-700">Nada pendente</p>
+          <p className="text-xs text-gray-400">Sem choques, aulas descobertas ou indisponibilidades na janela.</p>
+        </div>
+      ) : (
+        <ul className="divide-y">
+          {pendentes.map(b => {
+            const exp = aberto === b.chave;
+            return (
+              <li key={b.chave} className="py-1">
+                <button onClick={() => setAberto(exp ? null : b.chave)}
+                  className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-gray-50">
+                  <span className={cn("h-2 w-2 shrink-0 rounded-full", SEV[b.severidade].dot)} />
+                  <span className="flex-1 text-sm text-gray-800">{b.titulo}</span>
+                  <span className={cn("rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums", SEV[b.severidade].badge)}>
+                    {b.quantidade}
+                  </span>
+                  <ChevronDown className={cn("h-4 w-4 text-gray-400 transition-transform", exp && "rotate-180")} />
+                </button>
+                {exp && (
+                  <div className="mb-2 ml-7 mr-2 space-y-1">
+                    {b.itens.map((it, i) => (
+                      <Link key={i} href={linkEvento(it.evento_id)}
+                        className="group flex items-center justify-between gap-3 rounded-md border border-transparent px-2 py-1.5 hover:border-gray-200 hover:bg-white">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-gray-700">{it.texto}</p>
+                          <p className="truncate text-[11px] text-gray-400">{it.detalhe}</p>
+                        </div>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-gray-300 group-hover:text-blue-500" />
+                      </Link>
+                    ))}
+                    {b.quantidade > b.itens.length && (
+                      <Link href={b.link} className="block px-2 pt-1 text-[11px] font-medium text-blue-600 hover:underline">
+                        e mais {b.quantidade - b.itens.length} · abrir
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Painel>
   );
 }
 
-// ── Dashboard Page ────────────────────────────────────────────────────────────
+// ── Esta semana ───────────────────────────────────────────────────────────────
 
-export default function DashboardPage() {
-  const hoje = new Date();
-  const mesAtual = yyyyMM(hoje.getFullYear(), hoje.getMonth() + 1);
-  const anoAtual = hoje.getFullYear();
-
-  const [profSelecionado, setProfSelecionado] = useState<any | null>(null);
-  const [regInicio, setRegInicio] = useState(mesAtual);
-  const [regFim, setRegFim] = useState(mesAtual);
-  const [filtroQuadroDb, setFiltroQuadroDb] = useState<"todos" | "quadro" | "extraquadro">("todos");
-  const [filtroModalidadeDb, setFiltroModalidadeDb] = useState("");
-  const [buscaTurma, setBuscaTurma] = useState("");
-  const [filtroAndamento, setFiltroAndamento] = useState<"todos" | "nao_iniciada" | "em_andamento" | "concluida">("todos");
-  const [eficienciaAno, setEficienciaAno] = useState(anoAtual);
-
-  const TIPOS_QUADRO_DB = new Set(["Mensalista", "Horista", "Inclusão em Folha"]);
-  const MODALIDADES_DB = [
-    "11 - APRENDIZAGEM INDUSTRIAL BÁSICA - FORM. INICIAL",
-    "3 - INICIAÇÃO PROFISSIONAL - FORM. INICIAL E CONTINUADA",
-    "21 - QUALIFICAÇÃO PROFISSIONAL BÁSICA - FORM. INICIAL E CONTINUADA",
-    "31 - HABILITAÇÃO TÉCNICA - EDUC. PROF. TÉCNICA",
-    "33 - HABILITAÇÃO TÉCNICA A DISTÂNCIA - EDUC. PROF. TÉCNICA",
-    "35 - TÉCNICO ENSINO MÉDIO - SEDUC",
-    "41 - GRADUAÇÃO TECNOLÓGICA - EDUCAÇÃO SUPERIOR",
-    "51 - APERFEIÇOAMENTO PROFISSIONAL - FORM. INICIAL E CONTINUADA",
-    "53 - APERFEIÇOAMENTO PROFISSIONAL - EDU. PROF. TEC",
-    "54 - APERFEIÇOAMENTO PROFISSIONAL - AÇÕES MÓVEIS",
-    "81 - GRADUAÇÃO - BACHARELADO (SUPERIOR)",
-    "91 - PÓS-GRADUAÇÃO LATO SENSU ESPECIALIZAÇÃO",
-  ];
-
-  const regDataInicio = `${regInicio}-01`;
-  const regDataFim = ultimoDiaMes(regFim);
-
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: dashboardApi.get,
-    refetchInterval: 60_000,
-  });
-
-  const { data: eficienciaData, isLoading: loadingEficiencia } = useQuery({
-    queryKey: ["dashboard-eficiencia", eficienciaAno],
-    queryFn: () => dashboardApi.eficiencia(eficienciaAno),
-    staleTime: 120_000,
-  });
-
-  // Period-specific regência for the professor list
-  const { data: regenciasPeriodo, isLoading: loadingRegencias } = useQuery({
-    queryKey: ["regencias-periodo", regInicio, regFim],
-    queryFn: () =>
-      professoresApi.regencias({ data_inicio: regDataInicio, data_fim: regDataFim }),
-    staleTime: 60_000,
-  });
-
-  // Normalize + filtros de quadro e modalidade
-  const professoresLista = useMemo(() => {
-    let lista = regenciasPeriodo
-      ? (regenciasPeriodo as any[]).map((p: any) => ({
-          professor_id: p.professor_id,
-          nome: p.nome,
-          tipo: p.tipo,
-          quadro: p.quadro ?? TIPOS_QUADRO_DB.has(p.tipo),
-          modalidades: p.modalidades ?? [],
-          horas_contratadas: p.horas_contratadas,
-          horas_ministradas_semana: p.horas_ministradas ?? 0,
-          percentual_regencia: p.percentual_regencia,
-          meta_regencia: p.meta_regencia,
-          status_regencia: p.status_regencia ?? p.status,
-        }))
-      : (data?.professores ?? []);
-
-    if (filtroQuadroDb === "quadro")      lista = lista.filter((p: any) => TIPOS_QUADRO_DB.has(p.tipo));
-    if (filtroQuadroDb === "extraquadro") lista = lista.filter((p: any) => !TIPOS_QUADRO_DB.has(p.tipo));
-    if (filtroModalidadeDb) {
-      const mod = filtroModalidadeDb.toLowerCase();
-      lista = lista.filter((p: any) =>
-        (p.modalidades as string[]).some((m: string) => m.toLowerCase().includes(mod))
-      );
-    }
-
-    return [...lista].sort((a: any, b: any) => b.percentual_regencia - a.percentual_regencia);
-  }, [regenciasPeriodo, data?.professores, filtroQuadroDb, filtroModalidadeDb]);
-
-  const periodoEhMultiploMeses = regInicio !== regFim;
-
-  const TIPOS_EXCLUIDOS_MEDIA = ["Inclusão em Folha", "PJ", "RPA"];
-
-  // Stats derivados da lista filtrada — substituem os valores globais do servidor
-  const statsFiltrados = useMemo(() => {
-    if (!regenciasPeriodo || professoresLista.length === 0) return null;
-    const total = professoresLista.length;
-    const paraMedia = professoresLista.filter((p: any) => !TIPOS_EXCLUIDOS_MEDIA.includes(p.tipo));
-    const somaReg = paraMedia.reduce((s: number, p: any) => s + (p.percentual_regencia ?? 0), 0);
-    const ok = professoresLista.filter((p: any) => (p.status_regencia ?? p.status) === "OK").length;
-    const alerta = professoresLista.filter((p: any) => (p.status_regencia ?? p.status) === "Alerta").length;
-    const critico = professoresLista.filter((p: any) => (p.status_regencia ?? p.status) === "Critico").length;
-    return {
-      total,
-      regenciaMedia: paraMedia.length > 0 ? somaReg / paraMedia.length : 0,
-      ok,
-      alerta,
-      critico,
-    };
-  }, [professoresLista, regenciasPeriodo]);
-
-  const filtroAtivo = filtroQuadroDb !== "todos" || !!filtroModalidadeDb;
-
-  const turmasFiltradas = useMemo(() => {
-    let lista = data?.turmas ?? [];
-    if (buscaTurma) {
-      const q = buscaTurma.toLowerCase();
-      lista = lista.filter((t: any) =>
-        t.nome_turma.toLowerCase().includes(q) ||
-        (t.disciplina ?? "").toLowerCase().includes(q)
-      );
-    }
-    if (filtroAndamento !== "todos") {
-      lista = lista.filter((t: any) => {
-        const p = t.progresso_percentual ?? 0;
-        if (filtroAndamento === "nao_iniciada") return p === 0;
-        if (filtroAndamento === "em_andamento") return p > 0 && p < 100;
-        if (filtroAndamento === "concluida") return p >= 100;
-        return true;
-      });
-    }
-    return lista;
-  }, [data?.turmas, buscaTurma, filtroAndamento]);
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-64 text-gray-400">
-        Carregando dashboard...
-      </div>
-    );
-  }
-
-  if (error || !data) {
-    return (
-      <div className="card p-8 text-center text-red-500">
-        Erro ao carregar dashboard. Verifique sua conexão com o servidor.
-      </div>
-    );
-  }
-
-  const g = data.global_kpis;
-
+function PainelSemana({ semana }: { semana: DashboardResumo["semana"] }) {
+  const max = Math.max(1, ...semana.dias.map(d => d.aulas));
   return (
-    <div>
-      <PageHeader
-        title="Dashboard"
-        description="Visão geral do planejamento acadêmico"
-      />
-
-<div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <KpiCard
-          title="Professores"
-          value={filtroAtivo && statsFiltrados ? statsFiltrados.total : g.total_professores_ativos}
-          subtitle={filtroAtivo ? (filtroQuadroDb !== "todos" ? filtroQuadroDb === "quadro" ? "Quadro próprio" : "Extraquadro" : "") : "Ativos no sistema"}
-          icon={Users}
-          color="bg-blue-500"
-        />
-        <KpiCard title="Turmas Ativas" value={g.total_turmas_ativas} icon={BookOpen} color="bg-indigo-500" />
-        <KpiCard
-          title="Aulas Esta Semana"
-          value={g.total_aulas_semana}
-          subtitle={`${g.aulas_proxima_semana} na próxima semana`}
-          icon={Calendar}
-          color="bg-green-500"
-        />
-        {(() => {
-          const reg = filtroAtivo && statsFiltrados ? statsFiltrados.regenciaMedia : g.taxa_regencia_real;
-          const subtitleFiltro = filtroQuadroDb !== "todos" ? (filtroQuadroDb === "quadro" ? "Quadro próprio" : "Extraquadro") : "Filtro ativo";
-          return (
-            <KpiCard
-              title="Regência Real"
-              value={`${reg.toFixed(1)}%`}
-              subtitle={filtroAtivo ? subtitleFiltro : "Aulas realizadas esta semana"}
-              icon={TrendingUp}
-              color={reg >= 70 ? "bg-green-500" : "bg-yellow-500"}
-            />
-          );
-        })()}
+    <Painel titulo="Esta semana" sub={`Semana de ${fmtData(semana.inicio).slice(0, 5)}`}>
+      <div className="flex h-28 items-end gap-2">
+        {semana.dias.map(d => (
+          <div key={d.data} className="group relative flex flex-1 flex-col items-center gap-1">
+            <span className="text-[11px] font-medium tabular-nums text-gray-600">{d.aulas || ""}</span>
+            <div className="flex w-full max-w-[34px] flex-col justify-end" style={{ height: 72 }}>
+              <div className={cn("w-full rounded-t", d.hoje ? "bg-blue-600" : "bg-blue-200")}
+                style={{ height: `${Math.max(d.aulas ? 4 : 0, (d.aulas / max) * 72)}px` }} />
+            </div>
+            <span className={cn("text-[11px]", d.hoje ? "font-semibold text-blue-700" : "text-gray-500")}>{d.dia}</span>
+            <div className="pointer-events-none absolute -top-9 z-10 hidden whitespace-nowrap rounded-md bg-gray-900 px-2 py-1 text-[11px] text-white group-hover:block">
+              {fmtData(d.data).slice(0, 5)} · {d.aulas} aula(s){d.sem_docente ? ` · ${d.sem_docente} sem docente` : ""}
+            </div>
+          </div>
+        ))}
       </div>
 
-      {/* ── Eficiência de Produção ─────────────────────────────────────── */}
-      <div className="card p-5 mb-8">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-base font-semibold text-gray-900">Eficiência de Produção</h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              CH estimada dos eventos ativos × entrega pelos professores do quadro (Mensalista · Horista · Inclusão em Folha)
-            </p>
-          </div>
-          <select
-            className="input text-sm py-1 px-2"
-            value={eficienciaAno}
-            onChange={(e) => setEficienciaAno(+e.target.value)}
-          >
-            {[anoAtual - 1, anoAtual, anoAtual + 1].map((a) => (
-              <option key={a} value={a}>{a}</option>
-            ))}
-          </select>
+      <div className="mt-4 grid grid-cols-2 gap-3 border-t pt-4">
+        <div>
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-500">
+            <UserX className="h-3.5 w-3.5" /> Fora nesta semana
+          </p>
+          {semana.fora.length === 0 ? (
+            <p className="text-xs text-gray-400">Ninguém com indisponibilidade.</p>
+          ) : (
+            <ul className="max-h-32 space-y-1 overflow-y-auto pr-1">
+              {semana.fora.map((f, i) => (
+                <li key={i} className="text-xs leading-tight">
+                  <span className={cn("font-medium", f.hoje ? "text-gray-900" : "text-gray-600")}>{f.nome.split(" ")[0]} {f.nome.split(" ").slice(-1)[0]}</span>
+                  {f.hoje && <span className="ml-1 rounded bg-red-50 px-1 text-[10px] font-semibold text-red-700">hoje</span>}
+                  <span className="block text-[11px] text-gray-400">
+                    {f.tipo} · {f.inicio === f.fim ? fmtData(f.inicio).slice(0, 5) : `${fmtData(f.inicio).slice(0, 5)}–${fmtData(f.fim).slice(0, 5)}`}
+                    {f.horario ? ` · ${f.horario}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
+        <div>
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-500">
+            <DoorOpen className="h-3.5 w-3.5" /> Salas e labs
+          </p>
+          {semana.ocupacao_media == null ? (
+            <p className="text-xs text-gray-400">Sem aulas vinculadas a ambientes cadastrados.</p>
+          ) : (
+            <>
+              <p className="text-xl font-bold tabular-nums text-gray-900">{semana.ocupacao_media}%</p>
+              <p className="text-[11px] text-gray-400">ocupação média nos turnos com aula ({semana.salas_total} ambientes)</p>
+              {semana.pico && (
+                <p className="mt-1.5 text-[11px] text-gray-600">
+                  Pico: <span className="font-semibold">{semana.pico.dia} · {semana.pico.turno}</span> ({semana.pico.pct}%, {semana.pico.salas} salas)
+                </p>
+              )}
+              <Link href="/ambientes" className="mt-1 inline-block text-[11px] font-medium text-blue-600 hover:underline">Ver grade de ocupação</Link>
+            </>
+          )}
+        </div>
+      </div>
+    </Painel>
+  );
+}
 
-        {loadingEficiencia ? (
-          <div className="h-40 flex items-center justify-center text-gray-400 text-sm">Carregando...</div>
-        ) : eficienciaData ? (
-          <>
-            {/* Cards resumo */}
-            <div className="grid grid-cols-4 gap-3 mb-5">
-              {[
-                {
-                  label: "CH Estimada",
-                  value: `${eficienciaData.total.ch_estimada.toFixed(0)}h`,
-                  sub: "Total eventos ativos",
-                  color: "text-gray-700",
-                  bg: "bg-gray-50",
-                },
-                {
-                  label: "CH Quadro Próprio",
-                  value: `${eficienciaData.total.ch_quadro.toFixed(0)}h`,
-                  sub: "Realizado + previsto pelo quadro",
-                  color: "text-green-700",
-                  bg: "bg-green-50",
-                },
-                {
-                  label: "CH Externos",
-                  value: `${eficienciaData.total.ch_externos.toFixed(0)}h`,
-                  sub: "PJ · RPA · Sem docente",
-                  color: "text-amber-700",
-                  bg: "bg-amber-50",
-                },
-                {
-                  label: "Eficiência Quadro",
-                  value: `${eficienciaData.total.eficiencia_pct.toFixed(1)}%`,
-                  sub: "CH quadro / CH estimada",
-                  color: eficienciaData.total.eficiencia_pct >= 70 ? "text-green-700" : eficienciaData.total.eficiencia_pct >= 50 ? "text-amber-700" : "text-red-700",
-                  bg: eficienciaData.total.eficiencia_pct >= 70 ? "bg-green-50" : eficienciaData.total.eficiencia_pct >= 50 ? "bg-amber-50" : "bg-red-50",
-                },
-              ].map((c) => (
-                <div key={c.label} className={cn("rounded-lg p-3 border", c.bg)}>
-                  <p className="text-xs text-gray-500 mb-1">{c.label}</p>
-                  <p className={cn("text-2xl font-bold tabular-nums", c.color)}>{c.value}</p>
-                  <p className="text-[10px] text-gray-400 mt-0.5">{c.sub}</p>
+// ── Regência por coordenação ──────────────────────────────────────────────────
+
+const META_REGENCIA = 70;
+
+function PainelRegenciaCoord({ dados, onCoord }: {
+  dados: DashboardResumo["regencia"]["por_coordenacao"]; onCoord: (id: number) => void;
+}) {
+  const linhas = dados.filter(d => d.n > 0 && d.media != null).sort((a, b) => (b.media ?? 0) - (a.media ?? 0));
+  const escala = Math.max(100, ...linhas.map(l => l.media ?? 0));
+  return (
+    <Painel titulo="Regência por coordenação" sub={`Média do quadro no período · linha tracejada = meta ${META_REGENCIA}%`}>
+      {linhas.length === 0 ? (
+        <p className="py-8 text-center text-xs text-gray-400">
+          Nenhuma coordenação com docentes vinculados. Monte o organograma em Professores → Organograma.
+        </p>
+      ) : (
+        <div className="space-y-2.5">
+          {linhas.map(l => {
+            const pct = l.media ?? 0;
+            const cor = pct >= META_REGENCIA ? "bg-blue-600" : pct >= 60 ? "bg-amber-500" : "bg-red-500";
+            return (
+              <button key={l.id ?? "sem"} disabled={l.id == null} onClick={() => l.id != null && onCoord(l.id)}
+                title={`${l.nome}: ${pct.toFixed(1)}% · ${l.n} docente(s)`}
+                className="group block w-full text-left disabled:cursor-default">
+                <div className="mb-1 flex items-baseline justify-between gap-2">
+                  <span className="truncate text-xs text-gray-700 group-enabled:group-hover:text-blue-700">{l.nome}</span>
+                  <span className="shrink-0 text-xs tabular-nums text-gray-500">
+                    <span className="font-semibold text-gray-900">{pct.toFixed(1)}%</span> · {l.n}
+                  </span>
                 </div>
-              ))}
-            </div>
-
-            {/* Gráfico de barras */}
-            <div className="overflow-x-auto rounded">
-              <div style={{ minWidth: Math.max(520, eficienciaData.por_mes.length * 48) }}>
-                <EficienciaChart dados={eficienciaData.por_mes} />
-              </div>
-            </div>
-
-            {/* Legenda */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mt-4 justify-center">
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm inline-block bg-green-600" />
-                <span className="text-[10px] text-gray-500">Quadro Próprio (CLT) — % e horas em verde</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm inline-block bg-amber-400" />
-                <span className="text-[10px] text-gray-500">Externos + Sem Docente — % e horas em âmbar</span>
-              </div>
-            </div>
-          </>
-        ) : null}
-      </div>
-
-      <div className="grid grid-cols-3 gap-4 mb-8">
-        <div className="card p-4 text-center border-green-200">
-          <CheckCircle className="h-8 w-8 text-green-500 mx-auto mb-2" />
-          <p className="text-2xl font-bold text-green-700">
-            {filtroAtivo && statsFiltrados ? statsFiltrados.ok : g.professores_ok}
-          </p>
-          <p className="text-sm text-gray-500">Regência OK (≥70%)</p>
-        </div>
-        <div className="card p-4 text-center border-yellow-200">
-          <AlertTriangle className="h-8 w-8 text-yellow-500 mx-auto mb-2" />
-          <p className="text-2xl font-bold text-yellow-700">
-            {filtroAtivo && statsFiltrados ? statsFiltrados.alerta : g.professores_alerta}
-          </p>
-          <p className="text-sm text-gray-500">Em Alerta (50-70%)</p>
-        </div>
-        <div className="card p-4 text-center border-red-200">
-          <AlertTriangle className="h-8 w-8 text-red-500 mx-auto mb-2" />
-          <p className="text-2xl font-bold text-red-700">
-            {filtroAtivo && statsFiltrados ? statsFiltrados.critico : g.professores_criticos}
-          </p>
-          <p className="text-sm text-gray-500">Críticos (&lt;50%)</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        {/* Professores com seletor de período */}
-        <div className="card p-5">
-          <div className="flex items-start justify-between mb-1">
-            <div>
-              <h2 className="text-base font-semibold text-gray-800">Regência por Professor</h2>
-              <p className="text-xs text-gray-400 mt-0.5">Clique para ver calendário de aulas</p>
-            </div>
-          </div>
-
-          {/* Period selector */}
-          <div className="flex items-center gap-3 mt-3 flex-wrap">
-            <span className="text-xs text-gray-500 font-medium">Período:</span>
-            <input
-              type="month"
-              value={regInicio}
-              onChange={e => setRegInicio(e.target.value)}
-              className="border rounded px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-300"
-            />
-            <span className="text-xs text-gray-400">até</span>
-            <input
-              type="month"
-              value={regFim}
-              onChange={e => setRegFim(e.target.value)}
-              className="border rounded px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-300"
-            />
-          </div>
-
-          {/* Filtros Quadro + Modalidade */}
-          <div className="flex items-center gap-2 mt-2 mb-3 flex-wrap">
-            <div className="flex items-center gap-0.5 bg-gray-100 rounded-lg p-0.5">
-              {([
-                { key: "todos",       label: "Todos" },
-                { key: "quadro",      label: "Quadro" },
-                { key: "extraquadro", label: "Extra" },
-              ] as const).map(({ key, label }) => (
-                <button
-                  key={key}
-                  onClick={() => setFiltroQuadroDb(key)}
-                  className={cn(
-                    "px-2 py-0.5 rounded-md text-xs font-medium transition-all",
-                    filtroQuadroDb === key
-                      ? key === "quadro"
-                        ? "bg-blue-600 text-white shadow"
-                        : key === "extraquadro"
-                        ? "bg-amber-500 text-white shadow"
-                        : "bg-white text-gray-800 shadow"
-                      : "text-gray-500 hover:text-gray-700"
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <select
-              className="input text-xs py-1 px-1.5 flex-1 min-w-0"
-              value={filtroModalidadeDb}
-              onChange={e => setFiltroModalidadeDb(e.target.value)}
-            >
-              <option value="">Todas modalidades</option>
-              {MODALIDADES_DB.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-            {(filtroQuadroDb !== "todos" || filtroModalidadeDb) && (
-              <button
-                onClick={() => { setFiltroQuadroDb("todos"); setFiltroModalidadeDb(""); }}
-                className="text-xs text-gray-400 hover:text-gray-600"
-              >
-                <X className="h-3.5 w-3.5" />
+                <div className="relative h-2 rounded-full bg-gray-100">
+                  <div className={cn("h-2 rounded-full", cor)} style={{ width: `${(pct / escala) * 100}%` }} />
+                  <div className="absolute -top-1 h-4 border-l border-dashed border-gray-500"
+                    style={{ left: `${(META_REGENCIA / escala) * 100}%` }} />
+                </div>
               </button>
-            )}
-          </div>
-
-          {/* Professor list */}
-          <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
-            {loadingRegencias ? (
-              <div className="text-center text-gray-400 py-8 text-sm">Carregando...</div>
-            ) : professoresLista.length === 0 ? (
-              <div className="text-center text-gray-400 py-8 text-sm">Nenhum professor encontrado.</div>
-            ) : (
-              professoresLista.map((p: any) => (
-                <button
-                  key={p.professor_id}
-                  className="w-full text-left rounded-lg px-3 py-2.5 hover:bg-blue-50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-300"
-                  onClick={() => setProfSelecionado(p)}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <div>
-                      <span className="text-sm font-medium text-gray-800">{p.nome}</span>
-                      <span className="ml-2 text-xs text-gray-400">{p.tipo}</span>
-                    </div>
-                    <StatusBadge status={p.status_regencia} />
-                  </div>
-                  <RegenciaBar percentual={p.percentual_regencia} meta={p.meta_regencia} />
-                  <p className="text-xs text-gray-400 mt-1">
-                    {(p.horas_ministradas_semana ?? 0).toFixed(1)}h
-                    {periodoEhMultiploMeses ? " no período" : " neste mês"} ·{" "}
-                    {p.horas_contratadas}h/sem contratadas
-                  </p>
-                </button>
-              ))
-            )}
-          </div>
+            );
+          })}
         </div>
+      )}
+    </Painel>
+  );
+}
 
-        {/* Turmas */}
-        <div className="card p-5">
-          <h2 className="text-base font-semibold text-gray-800 mb-3">Progresso das Turmas</h2>
+// ── Docentes fora da faixa ────────────────────────────────────────────────────
 
-          {/* Busca */}
-          <div className="relative mb-2">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
-            <input
-              className="w-full pl-8 pr-8 py-1.5 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300"
-              placeholder="Buscar evento ou disciplina..."
-              value={buscaTurma}
-              onChange={(e) => setBuscaTurma(e.target.value)}
-            />
-            {buscaTurma && (
-              <button onClick={() => setBuscaTurma("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
-                <X className="h-3.5 w-3.5" />
+function PainelFaixa({ reg, onProf }: { reg: DashboardResumo["regencia"]; onProf: (p: ProfFaixa) => void }) {
+  const c = reg.contagem;
+  const Lista = ({ titulo, itens, total, cor }: { titulo: string; itens: ProfFaixa[]; total: number; cor: string }) => (
+    <div>
+      <p className="mb-1.5 text-xs font-medium text-gray-500">{titulo} <span className="text-gray-400">({total})</span></p>
+      {itens.length === 0 ? <p className="text-xs text-gray-400">Ninguém.</p> : (
+        <ul className="space-y-0.5">
+          {itens.map(p => (
+            <li key={p.professor_id}>
+              <button onClick={() => onProf(p)} className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-gray-50">
+                <span className="truncate text-xs text-gray-700">{p.nome}</span>
+                <span className={cn("shrink-0 text-xs font-semibold tabular-nums", cor)}>{p.percentual.toFixed(0)}%</span>
               </button>
-            )}
-          </div>
-
-          {/* Filtros de andamento */}
-          <div className="flex gap-1 mb-3 flex-wrap">
-            {([
-              { key: "todos",        label: "Todas" },
-              { key: "nao_iniciada", label: "Não iniciada" },
-              { key: "em_andamento", label: "Em andamento" },
-              { key: "concluida",    label: "Concluída" },
-            ] as const).map(({ key, label }) => (
-              <button
-                key={key}
-                onClick={() => setFiltroAndamento(key)}
-                className={cn(
-                  "px-2.5 py-1 text-xs rounded-full border font-medium transition-colors",
-                  filtroAndamento === key
-                    ? key === "todos"        ? "bg-gray-700 text-white border-gray-700"
-                    : key === "nao_iniciada" ? "bg-gray-200 text-gray-700 border-gray-300"
-                    : key === "em_andamento" ? "bg-blue-600 text-white border-blue-600"
-                    :                         "bg-green-600 text-white border-green-600"
-                    : "bg-white text-gray-500 border-gray-200 hover:border-gray-300"
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Lista */}
-          <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-            {turmasFiltradas.length === 0 ? (
-              <div className="text-center text-gray-400 py-8 text-sm">Nenhuma turma encontrada.</div>
-            ) : (
-              turmasFiltradas.map((t: any) => {
-                const p = t.progresso_percentual ?? 0;
-                const barColor = p >= 100 ? "bg-green-500" : p > 0 ? "bg-blue-500" : "bg-gray-300";
-                return (
-                  <div key={t.evento_id} className="border rounded-lg p-3">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-sm font-medium text-gray-800 truncate pr-2">{t.nome_turma}</span>
-                      <StatusBadge status={t.status} />
-                    </div>
-                    <p className="text-xs text-gray-500 mb-2">{t.disciplina}</p>
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 rounded-full bg-gray-100">
-                        <div className={cn("h-1.5 rounded-full", barColor)} style={{ width: `${p}%` }} />
-                      </div>
-                      <span className="text-xs text-gray-500 shrink-0">
-                        {p.toFixed(0)}% ({t.aulas_realizadas}/{t.aulas_totais} aulas)
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Contador */}
-          <p className="text-[10px] text-gray-400 mt-2 text-right">
-            {turmasFiltradas.length} de {data.turmas?.length ?? 0} turma(s)
-          </p>
-        </div>
-      </div>
-
-      {profSelecionado && (
-        <ProfessorModal
-          prof={profSelecionado}
-          defaultInicio={regInicio}
-          defaultFim={regFim}
-          onClose={() => setProfSelecionado(null)}
-        />
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
+  return (
+    <Painel titulo="Docentes fora da faixa" sub="Clique para ver o calendário de aulas"
+      acao={<Link href="/regencia" className="text-xs font-medium text-blue-600 hover:underline">Regência</Link>}>
+      <div className="mb-4 flex h-2 overflow-hidden rounded-full bg-gray-100">
+        {([["Critico", "bg-red-500"], ["Alerta", "bg-amber-400"], ["OK", "bg-green-500"], ["Sobrecarga", "bg-purple-500"]] as const).map(([k, cor]) => {
+          const tot = (c.Critico ?? 0) + (c.Alerta ?? 0) + (c.OK ?? 0) + (c.Sobrecarga ?? 0);
+          return c[k] ? <div key={k} className={cn(cor, "border-r-2 border-white last:border-r-0")} style={{ width: `${(c[k] / tot) * 100}%` }} title={`${k}: ${c[k]}`} /> : null;
+        })}
+      </div>
+      <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-500">
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500" />Crítico {c.Critico ?? 0}</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />Alerta {c.Alerta ?? 0}</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-500" />OK {c.OK ?? 0}</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-purple-500" />Sobrecarga {c.Sobrecarga ?? 0}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-4">
+        <Lista titulo="Mais abaixo" itens={reg.abaixo} total={reg.n_abaixo} cor="text-red-700" />
+        <Lista titulo="Sobrecarga" itens={reg.acima} total={reg.n_acima} cor="text-purple-700" />
+      </div>
+    </Painel>
+  );
+}
+
+// ── Turmas ────────────────────────────────────────────────────────────────────
+
+function PainelTurmas({ turmas }: { turmas: DashboardResumo["turmas"] }) {
+  const [aba, setAba] = useState<"inicios" | "terminos" | "atrasadas">("inicios");
+  const lista = turmas[aba];
+  const total = { inicios: turmas.n_inicios, terminos: turmas.n_terminos, atrasadas: turmas.n_atrasadas }[aba];
+  return (
+    <Painel titulo="Turmas" sub="Próximos 30 dias e turmas com aulas além do término"
+      acao={
+        <Segmentado valor={aba} onChange={setAba} opcoes={[
+          { v: "inicios", label: `Inícios ${turmas.n_inicios}` },
+          { v: "terminos", label: `Términos ${turmas.n_terminos}` },
+          { v: "atrasadas", label: `Atrasadas ${turmas.n_atrasadas}` },
+        ]} />
+      }>
+      {lista.length === 0 ? (
+        <p className="py-8 text-center text-xs text-gray-400">Nenhuma turma aqui.</p>
+      ) : (
+        <ul className="divide-y">
+          {lista.map(t => (
+            <li key={t.evento_id}>
+              <Link href={linkEvento(t.evento_id)} className="group flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-gray-800 group-hover:text-blue-700">{t.nome}</p>
+                  <p className={cn("text-[11px]", aba === "atrasadas" || t.detalhe.includes("sem planejamento") ? "text-amber-700" : "text-gray-400")}>{t.detalhe}</p>
+                </div>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-gray-300 group-hover:text-blue-500" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {total > lista.length && <p className="mt-2 text-right text-[11px] text-gray-400">mostrando {lista.length} de {total}</p>}
+    </Painel>
+  );
+}
+
+// ── Eficiência de produção ────────────────────────────────────────────────────
+
+const COR_QUADRO = "#2563eb";
+const COR_EXTERNO = "#f59e0b";
+
+function TooltipEficiencia({ active, payload }: any) {
+  if (!active || !payload?.length) return null;
+  const d = payload[0].payload;
+  return (
+    <div className="rounded-lg border bg-white px-3 py-2 text-xs shadow-lg">
+      <p className="mb-1 font-semibold text-gray-900">{d.label}</p>
+      <p className="flex items-center gap-1.5 text-gray-700"><span className="h-2 w-2 rounded-sm" style={{ background: COR_QUADRO }} />Quadro próprio: <b>{Math.round(d.ch_quadro)}h</b></p>
+      <p className="flex items-center gap-1.5 text-gray-700"><span className="h-2 w-2 rounded-sm" style={{ background: COR_EXTERNO }} />Externos e sem docente: <b>{Math.round(d.ch_externos)}h</b></p>
+      <p className="mt-1 border-t pt-1 text-gray-500">Total {Math.round(d.ch_estimada)}h · eficiência <b className="text-gray-900">{d.eficiencia_pct.toFixed(1)}%</b></p>
+    </div>
+  );
+}
+
+function PainelEficiencia() {
+  const anoAtual = new Date().getFullYear();
+  const [ano, setAno] = useState(anoAtual);
+  const [tabela, setTabela] = useState(false);
+  const { data, isLoading } = useQuery({
+    queryKey: ["dashboard-eficiencia", ano],
+    queryFn: () => dashboardApi.eficiencia(ano),
+    staleTime: 120_000,
+  });
+  const t = data?.total;
+  const ef = t?.eficiencia_pct ?? 0;
+  const tom = ef >= 70 ? "text-green-700" : ef >= 50 ? "text-amber-700" : "text-red-700";
+  const meses = (data?.por_mes ?? []) as any[];
+
+  return (
+    <Painel titulo="Eficiência de produção"
+      sub="Quanto da carga horária dos eventos é entregue pelo quadro próprio (Mensalista e Horista)"
+      acao={
+        <div className="flex items-center gap-2">
+          <button onClick={() => setTabela(v => !v)} className="rounded-md border px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">
+            {tabela ? "Gráfico" : "Tabela"}
+          </button>
+          <select className="h-7 rounded-md border bg-white px-2 text-xs" value={ano} onChange={e => setAno(+e.target.value)}>
+            {[anoAtual - 1, anoAtual, anoAtual + 1].map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
+      }>
+      {isLoading || !t ? (
+        <div className="flex h-56 items-center justify-center text-sm text-gray-400">Carregando...</div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
+          <div className="flex flex-col justify-center gap-4">
+            <div>
+              <p className="text-xs text-gray-500">Eficiência no ano</p>
+              <p className={cn("text-4xl font-bold tabular-nums", tom)}>{ef.toFixed(1)}%</p>
+              <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-gray-100">
+                <div style={{ width: `${t.ch_estimada ? (t.ch_quadro / t.ch_estimada) * 100 : 0}%`, background: COR_QUADRO }} />
+                <div className="border-l-2 border-white" style={{ width: `${t.ch_estimada ? (t.ch_externos / t.ch_estimada) * 100 : 0}%`, background: COR_EXTERNO }} />
+              </div>
+            </div>
+            <dl className="space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <dt className="flex items-center gap-1.5 text-gray-600"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COR_QUADRO }} />Quadro próprio</dt>
+                <dd className="font-semibold tabular-nums text-gray-900">{Math.round(t.ch_quadro).toLocaleString("pt-BR")}h</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="flex items-center gap-1.5 text-gray-600"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: COR_EXTERNO }} />Externos e sem docente</dt>
+                <dd className="font-semibold tabular-nums text-gray-900">{Math.round(t.ch_externos).toLocaleString("pt-BR")}h</dd>
+              </div>
+              <div className="flex items-center justify-between border-t pt-2">
+                <dt className="text-gray-500">CH total dos eventos</dt>
+                <dd className="font-semibold tabular-nums text-gray-900">{Math.round(t.ch_estimada).toLocaleString("pt-BR")}h</dd>
+              </div>
+            </dl>
+          </div>
+
+          {tabela ? (
+            <div className="max-h-64 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-white text-gray-500">
+                  <tr><th className="py-1 text-left font-medium">Mês</th><th className="text-right font-medium">Quadro</th><th className="text-right font-medium">Externos</th><th className="text-right font-medium">Total</th><th className="text-right font-medium">Eficiência</th></tr>
+                </thead>
+                <tbody className="divide-y tabular-nums text-gray-700">
+                  {meses.map(m => (
+                    <tr key={m.mes}><td className="py-1">{m.label}</td><td className="text-right">{Math.round(m.ch_quadro)}h</td><td className="text-right">{Math.round(m.ch_externos)}h</td><td className="text-right">{Math.round(m.ch_estimada)}h</td><td className="text-right font-medium">{m.ch_estimada ? `${m.eficiencia_pct.toFixed(1)}%` : "—"}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={meses} margin={{ top: 8, right: 4, left: -12, bottom: 0 }} barCategoryGap="28%">
+                  <CartesianGrid vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#6b7280" }} />
+                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "#9ca3af" }} tickFormatter={v => `${v}h`} width={48} />
+                  <Tooltip content={<TooltipEficiencia />} cursor={{ fill: "#f8fafc" }} />
+                  <Bar dataKey="ch_quadro" stackId="ch" fill={COR_QUADRO} name="Quadro próprio" stroke="#fff" strokeWidth={1} />
+                  <Bar dataKey="ch_externos" stackId="ch" fill={COR_EXTERNO} name="Externos" radius={[4, 4, 0, 0]} stroke="#fff" strokeWidth={1} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      )}
+    </Painel>
+  );
+}
+
+// ── Página ────────────────────────────────────────────────────────────────────
+
+function lerExcluidos(): string | undefined {
+  try {
+    const ids = JSON.parse(localStorage.getItem("regencia-excluidos") || "[]") as number[];
+    return ids.length ? [...ids].sort((a, b) => a - b).join(",") : undefined;
+  } catch { return undefined; }
+}
+
+export default function DashboardPage() {
+  const [periodo, setPeriodo] = useState<"semana" | "mes">("semana");
+  const [coord, setCoord] = useState<number | undefined>(undefined);
+  const [prof, setProf] = useState<ProfFaixa | null>(null);
+  const [excluir, setExcluir] = useState<string | undefined>(undefined);
+  useEffect(() => { setExcluir(lerExcluidos()); }, []);
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["dashboard-resumo", periodo, coord, excluir],
+    queryFn: () => dashboardApi.resumo({ periodo, coordenacao_id: coord, excluir }),
+    refetchInterval: 120_000,
+    placeholderData: prev => prev,
+  });
+
+  const hoje = new Date();
+  const mesAtual = yyyyMM(hoje.getFullYear(), hoje.getMonth() + 1);
+  const nomeCoord = data?.coordenacoes.find(c => c.id === coord)?.nome;
+
+  if (isLoading && !data) {
+    return <div className="flex h-64 items-center justify-center text-gray-400">Carregando dashboard...</div>;
+  }
+  if (error || !data) {
+    return <div className="card p-8 text-center text-red-500">Erro ao carregar o dashboard. Verifique sua conexão com o servidor.</div>;
+  }
+
+  const k = data.kpis;
+  const delta = k.regencia_media != null && k.regencia_anterior != null ? k.regencia_media - k.regencia_anterior : null;
+  const rotulo = periodo === "mes" ? "mês" : "semana";
+  const ant = periodo === "mes" ? "mês anterior" : "semana anterior";
+  const tomReg: Tom = k.regencia_media == null ? "neutro" : k.regencia_media >= META_REGENCIA ? "bom" : k.regencia_media >= 60 ? "atencao" : "critico";
+
+  return (
+    <div>
+      <PageHeader title="Dashboard" description="O que pede ação agora e os indicadores principais" />
+
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Segmentado valor={periodo} onChange={setPeriodo} opcoes={[{ v: "semana", label: "Esta semana" }, { v: "mes", label: "Este mês" }]} />
+        <select value={coord ?? ""} onChange={e => setCoord(e.target.value ? +e.target.value : undefined)}
+          disabled={data.coordenacoes.length === 0}
+          className={cn("h-8 rounded-lg border bg-white px-3 text-xs disabled:opacity-60", coord && "border-blue-300 bg-blue-50 text-blue-800")}>
+          <option value="">{data.coordenacoes.length ? "Todas as coordenações" : "Sem coordenações cadastradas"}</option>
+          {data.coordenacoes.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+        </select>
+        {coord && (
+          <button onClick={() => setCoord(undefined)} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700">
+            <X className="h-3.5 w-3.5" /> Limpar
+          </button>
+        )}
+        <span className="ml-auto text-[11px] text-gray-400">
+          {fmtData(data.periodo.inicio)} a {fmtData(data.periodo.fim)}
+          {excluir && " · regência sem os docentes excluídos da média"}
+        </span>
+      </div>
+
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <KpiTile label="Regência média" icon={TrendingUp} tom={tomReg} delta={delta} href="/regencia"
+          value={k.regencia_media != null ? `${k.regencia_media.toFixed(1)}%` : "—"}
+          sub={`${k.regencia_n} docentes do quadro${nomeCoord ? ` · ${nomeCoord}` : ""} · vs. ${ant}`} />
+        <KpiTile label="Eficiência de produção" icon={Gauge} value={<EficienciaKpi />} sub="Quadro próprio no ano" />
+        <KpiTile label={`Aulas da ${rotulo}`} icon={CalendarDays}
+          value={<>{k.aulas_ocorridas}<span className="text-base font-medium text-gray-400"> / {k.aulas_previstas}</span></>}
+          sub={`já ocorridas · ${k.aulas_proximo_periodo} no próximo período`} />
+        <KpiTile label="Docentes fora hoje" icon={UserX} tom={k.docentes_fora_hoje ? "atencao" : "neutro"}
+          value={k.docentes_fora_hoje} sub="Férias, licenças e outras indisponibilidades" />
+        <KpiTile label="Aulas sem docente" icon={AlertTriangle} tom={k.aulas_sem_docente ? "critico" : "bom"}
+          value={k.aulas_sem_docente} sub={`Próximos ${k.janela_dias} dias`} href="/eventos" />
+      </div>
+
+      <div className="mb-5 grid gap-5 xl:grid-cols-[3fr_2fr]">
+        <PainelAtencao blocos={data.atencao} janela={k.janela_dias} />
+        <PainelSemana semana={data.semana} />
+      </div>
+
+      <div className="mb-5">
+        <PainelEficiencia />
+      </div>
+
+      <div className="mb-5 grid gap-5 lg:grid-cols-2">
+        <PainelRegenciaCoord dados={data.regencia.por_coordenacao} onCoord={setCoord} />
+        <PainelFaixa reg={data.regencia} onProf={setProf} />
+      </div>
+
+      <PainelTurmas turmas={data.turmas} />
+
+      {prof && (
+        <ProfessorModal prof={prof} defaultInicio={mesAtual} defaultFim={mesAtual} onClose={() => setProf(null)} />
+      )}
+    </div>
+  );
+}
+
+function EficienciaKpi() {
+  const ano = new Date().getFullYear();
+  const { data } = useQuery({
+    queryKey: ["dashboard-eficiencia", ano],
+    queryFn: () => dashboardApi.eficiencia(ano),
+    staleTime: 120_000,
+  });
+  return <>{data ? `${data.total.eficiencia_pct.toFixed(1)}%` : "—"}</>;
 }
