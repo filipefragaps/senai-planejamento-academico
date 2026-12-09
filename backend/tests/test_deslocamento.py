@@ -2,7 +2,7 @@
 import uuid
 from datetime import date, time
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.models.aula import Aula
 from app.models.calendario import CalendarioAcademico
@@ -24,10 +24,10 @@ async def _cenario(db, feriado: date | None = None):
     b = UnidadeCurricular(curso_id=curso.id, codigo_uc="DB", nome="UC B DESL", sequencia=2, carga_horaria=16)
     x = Professor(nome="PROF X DESL", tipo="Mensalista", horas_contratadas=40, ativo=True)
     ev = Evento(nome_turma="TURMA DESL", disciplina="CURSO DESL", carga_horaria_total=100, horas_semanais=8,
-                data_inicio=D("2027-02-24"), data_fim=D("2027-03-24"), dias_semana=[0, 2], status="Ativo",
+                data_inicio=D("2031-02-26"), data_fim=D("2031-03-26"), dias_semana=[0, 2], status="Ativo",
                 horario_inicio=time(19), horario_fim=time(23), curso_id=curso.id)
     outro = Evento(nome_turma="OUTRA TURMA DESL", disciplina="X", carga_horaria_total=10, horas_semanais=4,
-                   data_inicio=D("2027-03-22"), data_fim=D("2027-03-22"), dias_semana=[0], status="Ativo",
+                   data_inicio=D("2031-03-24"), data_fim=D("2031-03-24"), dias_semana=[0], status="Ativo",
                    horario_inicio=time(19), horario_fim=time(23))
     db.add_all([a, b, x, ev, outro])
     if feriado:
@@ -37,10 +37,10 @@ async def _cenario(db, feriado: date | None = None):
     def aula(evento, uc, d, status="Agendada"):
         return Aula(evento_id=evento.id, unidade_curricular_id=uc.id if uc else None, professor_id=x.id,
                     data=D(d), horario_inicio=time(19), horario_fim=time(23), status=status, ambiente="LAB 1")
-    aulas = [aula(ev, a, "2027-02-24", "Realizada")]  # já realizada: não se move
-    aulas += [aula(ev, a, d) for d in ("2027-03-01", "2027-03-03", "2027-03-08", "2027-03-10")]
-    aulas += [aula(ev, b, d) for d in ("2027-03-15", "2027-03-17", "2027-03-22", "2027-03-24")]
-    aulas.append(aula(outro, None, "2027-03-22"))  # X já ocupado na outra turma
+    aulas = [aula(ev, a, "2031-02-26", "Realizada")]  # já realizada: não se move
+    aulas += [aula(ev, a, d) for d in ("2031-03-03", "2031-03-05", "2031-03-10", "2031-03-12")]
+    aulas += [aula(ev, b, d) for d in ("2031-03-17", "2031-03-19", "2031-03-24", "2031-03-26")]
+    aulas.append(aula(outro, None, "2031-03-24"))  # X já ocupado na outra turma
     db.add_all(aulas)
     await db.flush()
     return {"ev": ev.id, "a": a.id, "b": b.id, "x": x.id}
@@ -54,48 +54,58 @@ async def _datas(db, ev_id, uc_id):
 
 
 async def test_desloca_evento_mantem_dia_da_semana_pula_feriado_e_reverte(client, db_session):
+    try:
+        await _desloca_evento(client, db_session)
+    finally:
+        # O commit da rota é real no SQLite de teste: o feriado não pode vazar para outros testes
+        await db_session.rollback()
+        await db_session.execute(delete(CalendarioAcademico).where(CalendarioAcademico.data == D("2031-03-19")))
+        await db_session.commit()
+
+
+async def _desloca_evento(client, db_session):
     admin = await _usuario(db_session, "admin", "Admin")
-    c = await _cenario(db_session, feriado=D("2027-03-17"))
-    db_session.add(NrAfastamento(professor_id=c["x"], tipo="Viagem", data_inicio=D("2027-04-05"), data_fim=D("2027-04-05")))
+    c = await _cenario(db_session, feriado=D("2031-03-19"))
+    db_session.add(NrAfastamento(professor_id=c["x"], tipo="Viagem", data_inicio=D("2031-04-07"), data_fim=D("2031-04-07")))
     await db_session.flush()
     url = f"/api/v1/planejamento/deslocar/{c['ev']}"
 
-    r = await client.post(f"{url}/previa", headers=_hdr(admin), json={"nova_data": "2027-03-15"})
+    r = await client.post(f"{url}/previa", headers=_hdr(admin), json={"nova_data": "2031-03-17"})
     assert r.status_code == 200, r.text
     p = r.json()
-    assert p["aulas_deslocadas"] == 8 and p["inicio_depois"] == "2027-03-15"
+    assert p["aulas_deslocadas"] == 8 and p["inicio_depois"] == "2031-03-17"
     ucs = {u["uc_nome"]: u for u in p["ucs"]}
-    # Segundas: 15, 22, 29/03, 05/04 · Quartas (17/03 feriado): 24, 31/03, 07, 14/04
-    assert (ucs["UC A DESL"]["inicio_depois"], ucs["UC A DESL"]["fim_depois"]) == ("2027-03-15", "2027-03-31")
-    assert (ucs["UC B DESL"]["inicio_depois"], ucs["UC B DESL"]["fim_depois"]) == ("2027-03-29", "2027-04-14")
+    # Segundas a partir da nova data · quartas pulando o feriado
+    assert (ucs["UC A DESL"]["inicio_depois"], ucs["UC A DESL"]["fim_depois"]) == ("2031-03-17", "2031-04-02")
+    assert (ucs["UC B DESL"]["inicio_depois"], ucs["UC B DESL"]["fim_depois"]) == ("2031-03-31", "2031-04-16")
     tipos = {(ch["tipo"], ch["data"]) for ch in p["choques"]}
-    assert ("docente", "2027-03-22") in tipos       # já está na outra turma
-    assert ("indisponivel", "2027-04-05") in tipos  # viagem
-    assert ("ambiente", "2027-03-22") in tipos
+    assert ("docente", "2031-03-24") in tipos       # já está na outra turma
+    assert ("indisponivel", "2031-04-07") in tipos  # viagem
+    assert ("ambiente", "2031-03-24") in tipos
     assert p["docentes_com_choque"] == ["PROF X DESL"]
     assert any("fim do evento" in a for a in p["avisos"])
 
     # Assinatura diferente da prévia: recusa
-    r = await client.post(f"{url}/aplicar", headers=_hdr(admin), json={"nova_data": "2027-03-15", "assinatura": "x"})
+    r = await client.post(f"{url}/aplicar", headers=_hdr(admin), json={"nova_data": "2031-03-17", "assinatura": "x"})
     assert r.status_code == 409
     # Choques não bloqueiam
     r = await client.post(f"{url}/aplicar", headers=_hdr(admin),
-                          json={"nova_data": "2027-03-15", "assinatura": p["assinatura"]})
+                          json={"nova_data": "2031-03-17", "assinatura": p["assinatura"]})
     assert r.status_code == 200, r.text
-    assert await _datas(db_session, c["ev"], c["a"]) == ["2027-03-15", "2027-03-22", "2027-03-24", "2027-03-31"]
+    assert await _datas(db_session, c["ev"], c["a"]) == ["2031-03-17", "2031-03-24", "2031-03-26", "2031-04-02"]
     ev = await db_session.get(Evento, c["ev"], populate_existing=True)
-    assert ev.data_inicio == D("2027-02-24") and ev.data_fim == D("2027-04-14")  # realizada continua em 24/02
+    assert ev.data_inicio == D("2031-02-26") and ev.data_fim == D("2031-04-16")  # realizada continua em 24/02
     realizada = (await db_session.execute(select(Aula.data).where(Aula.evento_id == c["ev"], Aula.status == "Realizada"))).scalar()
-    assert realizada == D("2027-02-24")
+    assert realizada == D("2031-02-26")
 
     # Reverter desfaz só as datas
     snap = (await client.get(f"/api/v1/planejamento/snapshot/{c['ev']}", headers=_hdr(admin))).json()
     assert snap["disponivel"] and "Deslocamento" in snap["descricao"]
     r = await client.post(f"/api/v1/planejamento/reverter/{c['ev']}", headers=_hdr(admin))
     assert r.status_code == 200 and r.json()["aulas_restauradas"] == 8
-    assert await _datas(db_session, c["ev"], c["b"]) == ["2027-03-15", "2027-03-17", "2027-03-22", "2027-03-24"]
+    assert await _datas(db_session, c["ev"], c["b"]) == ["2031-03-17", "2031-03-19", "2031-03-24", "2031-03-26"]
     ev = await db_session.get(Evento, c["ev"], populate_existing=True)
-    assert ev.data_fim == D("2027-03-24")
+    assert ev.data_fim == D("2031-03-26")
 
 
 async def test_desloca_uc_e_seguintes_e_permissao(client, db_session):
@@ -103,23 +113,23 @@ async def test_desloca_uc_e_seguintes_e_permissao(client, db_session):
     analista = await _usuario(db_session, "analista", "Analista")
     c = await _cenario(db_session)
     url = f"/api/v1/planejamento/deslocar/{c['ev']}"
-    corpo = {"nova_data": "2027-03-29", "uc_id": c["b"]}
+    corpo = {"nova_data": "2031-03-31", "uc_id": c["b"]}
     assert (await client.post(f"{url}/previa", headers=_hdr(analista), json=corpo)).status_code == 403
 
     p = (await client.post(f"{url}/previa", headers=_hdr(admin), json=corpo)).json()
     assert p["aulas_deslocadas"] == 4 and [u["uc_nome"] for u in p["ucs"]] == ["UC B DESL"]
     r = await client.post(f"{url}/aplicar", headers=_hdr(admin), json={**corpo, "assinatura": p["assinatura"]})
     assert r.status_code == 200, r.text
-    assert await _datas(db_session, c["ev"], c["b"]) == ["2027-03-29", "2027-03-31", "2027-04-05", "2027-04-07"]
-    assert await _datas(db_session, c["ev"], c["a"]) == ["2027-03-01", "2027-03-03", "2027-03-08", "2027-03-10"]
+    assert await _datas(db_session, c["ev"], c["b"]) == ["2031-03-31", "2031-04-02", "2031-04-07", "2031-04-09"]
+    assert await _datas(db_session, c["ev"], c["a"]) == ["2031-03-03", "2031-03-05", "2031-03-10", "2031-03-12"]
 
     # Data numa quinta: as aulas continuam seg/qua, com aviso
     p = (await client.post(f"{url}/previa", headers=_hdr(admin),
-                           json={"nova_data": "2027-04-15", "uc_id": c["b"]})).json()
-    assert p["inicio_depois"] == "2027-04-19" and any("qui" in a for a in p["avisos"])
+                           json={"nova_data": "2031-04-17", "uc_id": c["b"]})).json()
+    assert p["inicio_depois"] == "2031-04-21" and any("qui" in a for a in p["avisos"])
 
     # Recuar a UC B para cima da UC A: as datas ocupadas por A são puladas
     p = (await client.post(f"{url}/previa", headers=_hdr(admin),
-                           json={"nova_data": "2027-03-08", "uc_id": c["b"]})).json()
+                           json={"nova_data": "2031-03-10", "uc_id": c["b"]})).json()
     b = p["ucs"][0]
-    assert b["inicio_depois"] == "2027-03-15"  # 08 e 10/03 são da UC A
+    assert b["inicio_depois"] == "2031-03-17"  # 08 e 10/03 são da UC A
