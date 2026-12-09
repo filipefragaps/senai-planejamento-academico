@@ -1,9 +1,9 @@
 /* Estilos da Gestão de Ponto (style.css do pacote original, igual na v1.5 e v1.6), limitados a esta página (.gp15). */
-.gp15 { background: #f4f7fb; color: #17233a; font-family: Arial, Helvetica, sans-serif; min-height: 100%; }
+.gp15 { background: #f9fafb; color: #111827; min-height: 100%; }
 .gp15 *, .gp15 *::before, .gp15 *::after { box-sizing: border-box; }
 .gp15 button, .gp15 input { font: inherit; }
 .gp15 button { cursor: pointer; }
-.gp15 input[type="checkbox"] { accent-color: #123d72; width: 15px; height: 15px; cursor: pointer; }
+.gp15 input[type="checkbox"] { accent-color: #2563eb; width: 15px; height: 15px; cursor: pointer; }
 .gp15 .metric-blue { color: #2563eb; } .gp15 .metric-amber { color: #d97706; } .gp15 .metric-red { color: #dc2626; }
 .gp15 .metric-violet { color: #7c3aed; } .gp15 .metric-green { color: #15803d; }
 .gp15 .severity, .gp15 .status { display: inline-flex; align-items: center; border-radius: 999px; padding: 4px 9px; font-size: 11px; line-height: 1; font-weight: 800; white-space: nowrap; }
@@ -14,3 +14,112 @@
 
 /* A tela usa a largura toda, como na versão local (sem a margem/limite padrão das páginas) */
 main > div:has(> .gp15-full) { max-width: none; padding: 0; }
+
+/* ── Padrão visual da plataforma ─────────────────────────────────────────────
+   A tela (home.tsx) é cópia literal do executável; o visual das outras abas é aplicado só aqui,
+   por cima das classes originais, para sobreviver às próximas versões sem mexer na estrutura.
+   Marinho #123d72 → azul blue-600 · vermelho #d43137 → red-600 · slate → gray · cantos rounded-lg. */
+.gp15 .text-slate-50 { color: #f9fafb; }
+.gp15 .bg-slate-50 { background-color: #f9fafb; }
+.gp15 .border-slate-50 { border-color: #f9fafb; }
+.gp15 .divide-slate-50 > :not([hidden]) ~ :not([hidden]) { border-color: #f9fafb; }
+.gp15 .hover\:bg-slate-50:hover { background-color: #f9fafb; }
+.gp15 .hover\:text-slate-50:hover { color: #f9fafb; }
+.gp15 .disabled\:bg-slate-50:disabled { background-color: #f9fafb; }
+.gp15 .text-slate-100 { color: #f3f4f6; }
+.gp15 .bg-slate-100 { background-color: #f3f4f6; }
+.gp15 .border-slate-100 { border-color: #f3f4f6; }
+.gp15 .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #f3f4f6; }
+.gp15 .hover\:bg-slate-100:hover { background-color: #f3f4f6; }
+.gp15 .hover\:text-slate-100:hover { color: #f3f4f6; }
+.gp15 .disabled\:bg-slate-100:disabled { background-color: #f3f4f6; }
+.gp15 .text-slate-200 { color: #e5e7eb; }
+.gp15 .bg-slate-200 { background-color: #e5e7eb; }
+.gp15 .border-slate-200 { border-color: #e5e7eb; }
+.gp15 .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: #e5e7eb; }
+.gp15 .hover\:bg-slate-200:hover { background-color: #e5e7eb; }
+.gp15 .hover\:text-slate-200:hover { color: #e5e7eb; }
+.gp15 .disabled\:bg-slate-200:disabled { background-color: #e5e7eb; }
+.gp15 .text-slate-300 { color: #d1d5db; }
+.gp15 .bg-slate-300 { background-color: #d1d5db; }
+.gp15 .border-slate-300 { border-color: #d1d5db; }
+.gp15 .divide-slate-300 > :not([hidden]) ~ :not([hidden]) { border-color: #d1d5db; }
+.gp15 .hover\:bg-slate-300:hover { background-color: #d1d5db; }
+.gp15 .hover\:text-slate-300:hover { color: #d1d5db; }
+.gp15 .disabled\:bg-slate-300:disabled { background-color: #d1d5db; }
+.gp15 .text-slate-400 { color: #9ca3af; }
+.gp15 .bg-slate-400 { background-color: #9ca3af; }
+.gp15 .border-slate-400 { border-color: #9ca3af; }
+.gp15 .divide-slate-400 > :not([hidden]) ~ :not([hidden]) { border-color: #9ca3af; }
+.gp15 .hover\:bg-slate-400:hover { background-color: #9ca3af; }
+.gp15 .hover\:text-slate-400:hover { color: #9ca3af; }
+.gp15 .disabled\:bg-slate-400:disabled { background-color: #9ca3af; }
+.gp15 .text-slate-500 { color: #6b7280; }
+.gp15 .bg-slate-500 { background-color: #6b7280; }
+.gp15 .border-slate-500 { border-color: #6b7280; }
+.gp15 .divide-slate-500 > :not([hidden]) ~ :not([hidden]) { border-color: #6b7280; }
+.gp15 .hover\:bg-slate-500:hover { background-color: #6b7280; }
+.gp15 .hover\:text-slate-500:hover { color: #6b7280; }
+.gp15 .disabled\:bg-slate-500:disabled { background-color: #6b7280; }
+.gp15 .text-slate-600 { color: #4b5563; }
+.gp15 .bg-slate-600 { background-color: #4b5563; }
+.gp15 .border-slate-600 { border-color: #4b5563; }
+.gp15 .divide-slate-600 > :not([hidden]) ~ :not([hidden]) { border-color: #4b5563; }
+.gp15 .hover\:bg-slate-600:hover { background-color: #4b5563; }
+.gp15 .hover\:text-slate-600:hover { color: #4b5563; }
+.gp15 .disabled\:bg-slate-600:disabled { background-color: #4b5563; }
+.gp15 .text-slate-700 { color: #374151; }
+.gp15 .bg-slate-700 { background-color: #374151; }
+.gp15 .border-slate-700 { border-color: #374151; }
+.gp15 .divide-slate-700 > :not([hidden]) ~ :not([hidden]) { border-color: #374151; }
+.gp15 .hover\:bg-slate-700:hover { background-color: #374151; }
+.gp15 .hover\:text-slate-700:hover { color: #374151; }
+.gp15 .disabled\:bg-slate-700:disabled { background-color: #374151; }
+.gp15 .text-slate-800 { color: #1f2937; }
+.gp15 .bg-slate-800 { background-color: #1f2937; }
+.gp15 .border-slate-800 { border-color: #1f2937; }
+.gp15 .divide-slate-800 > :not([hidden]) ~ :not([hidden]) { border-color: #1f2937; }
+.gp15 .hover\:bg-slate-800:hover { background-color: #1f2937; }
+.gp15 .hover\:text-slate-800:hover { color: #1f2937; }
+.gp15 .disabled\:bg-slate-800:disabled { background-color: #1f2937; }
+.gp15 .text-slate-900 { color: #111827; }
+.gp15 .bg-slate-900 { background-color: #111827; }
+.gp15 .border-slate-900 { border-color: #111827; }
+.gp15 .divide-slate-900 > :not([hidden]) ~ :not([hidden]) { border-color: #111827; }
+.gp15 .hover\:bg-slate-900:hover { background-color: #111827; }
+.gp15 .hover\:text-slate-900:hover { color: #111827; }
+.gp15 .disabled\:bg-slate-900:disabled { background-color: #111827; }
+.gp15 .text-slate-950 { color: #030712; }
+.gp15 .bg-slate-950 { background-color: #030712; }
+.gp15 .border-slate-950 { border-color: #030712; }
+.gp15 .divide-slate-950 > :not([hidden]) ~ :not([hidden]) { border-color: #030712; }
+.gp15 .hover\:bg-slate-950:hover { background-color: #030712; }
+.gp15 .hover\:text-slate-950:hover { color: #030712; }
+.gp15 .disabled\:bg-slate-950:disabled { background-color: #030712; }
+.gp15 .bg-slate-950\/40 { background-color: rgb(3 7 18 / 0.4); }
+.gp15 .bg-slate-950\/35 { background-color: rgb(3 7 18 / 0.35); }
+.gp15 .bg-slate-50\/90 { background-color: rgb(249 250 251 / 0.9); }
+.gp15 .bg-slate-50\/60 { background-color: rgb(249 250 251 / 0.6); }
+.gp15 .hover\:bg-slate-50\/80:hover { background-color: rgb(249 250 251 / 0.8); }
+
+/* Cor principal (marinho do executável → azul das outras abas) */
+.gp15 .bg-\[\#123d72\] { background-color: #2563eb; }
+.gp15 .hover\:bg-\[\#0d315d\]:hover { background-color: #1d4ed8; }
+.gp15 .text-\[\#123d72\], .gp15 .hover\:text-\[\#123d72\]:hover { color: #1d4ed8; }
+.gp15 .border-\[\#123d72\], .gp15 .hover\:border-\[\#123d72\]:hover { border-color: #2563eb; }
+.gp15 .focus\:border-\[\#123d72\]:focus { border-color: #3b82f6; box-shadow: 0 0 0 2px rgb(191 219 254); }
+/* Vermelho de destaque */
+.gp15 .bg-\[\#d43137\] { background-color: #dc2626; }
+.gp15 .hover\:bg-\[\#bb282e\]:hover { background-color: #b91c1c; }
+.gp15 .text-\[\#d43137\] { color: #dc2626; }
+.gp15 .border-\[\#d43137\] { border-color: #dc2626; }
+/* Fundo e texto base */
+.gp15 .bg-\[\#f4f7fb\] { background-color: #f9fafb; }
+.gp15 .bg-\[\#fbfcfe\] { background-color: #f9fafb; }
+.gp15 .text-\[\#17233a\] { color: #111827; }
+
+/* Formato: cantos e peso de fonte como nos cartões das outras abas */
+.gp15 .rounded-2xl, .gp15 .rounded-xl { border-radius: 0.5rem; }
+.gp15 .font-black { font-weight: 700; }
+.gp15 .font-bold { font-weight: 600; }
+.gp15 .font-bold:is(.text-xl, .text-2xl, .text-3xl, .text-4xl) { font-weight: 700; }
