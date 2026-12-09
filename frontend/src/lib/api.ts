@@ -117,6 +117,19 @@ export type AulaImpactada = { aula_id: number; evento_id: number; turma: string;
 export type IndisponibilidadesResp = { itens: Indisponibilidade[]; tipos: string[]; tipos_nao_abatem: string[]; pode_editar: boolean };
 export type IndisponibilidadeSalva = { item: Indisponibilidade; aulas_impactadas: AulaImpactada[] };
 
+export type PreviaDeslocamento = {
+  evento_id: number; uc_id: number | null; nova_data: string; assinatura: string; aulas_deslocadas: number;
+  inicio_antes: string; inicio_depois: string;
+  evento_inicio_antes: string | null; evento_fim_antes: string | null; evento_inicio_depois: string; evento_fim_depois: string;
+  ucs: { uc_id: number | null; uc_nome: string; aulas: number; inicio_antes: string; fim_antes: string;
+         inicio_depois: string; fim_depois: string; professores: string[] }[];
+  choques: { tipo: "docente" | "indisponivel" | "ambiente" | "pre_requisito"; docente: string | null; data: string;
+             uc: string; horario: string; detalhe: string; aula_id: number | null }[];
+  docentes_com_choque: string[];
+  avisos: string[];
+  aplicado?: boolean;
+};
+
 export const professoresApi = {
   listar: (params?: { ativo?: boolean; tipo?: string; coordenador?: boolean }) =>
     api.get("/professores/", { params }).then((r) => r.data),
@@ -268,6 +281,10 @@ export const planejamentoApi = {
     api.get(`/planejamento/snapshot/${eventoId}`).then((r) => r.data) as Promise<{ disponivel: boolean; snapshot_id?: number; total_aulas?: number; descricao?: string; criado_em?: string }>,
   reverter: (eventoId: number) =>
     api.post(`/planejamento/reverter/${eventoId}`).then((r) => r.data),
+  deslocarPrevia: (eventoId: number, body: { nova_data: string; uc_id?: number | null }) =>
+    api.post(`/planejamento/deslocar/${eventoId}/previa`, body).then((r) => r.data as PreviaDeslocamento),
+  deslocarAplicar: (eventoId: number, body: { nova_data: string; uc_id?: number | null; assinatura: string }) =>
+    api.post(`/planejamento/deslocar/${eventoId}/aplicar`, body).then((r) => r.data as PreviaDeslocamento),
   regenciaProjetada: (params?: { evento_id?: number; data_inicio?: string; data_fim?: string }) =>
     api.get("/planejamento/regencia-projetada", { params }).then((r) => r.data),
   datasDisponiveis: (aulaId: number) =>

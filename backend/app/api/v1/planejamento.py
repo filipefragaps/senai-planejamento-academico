@@ -1969,6 +1969,44 @@ async def confirmar(
 
 # ── Snapshot / Reversão ────────────────────────────────────────────────────────
 
+class DeslocarRequest(BaseModel):
+    nova_data: date
+    uc_id: Optional[int] = None  # None = evento inteiro; UC = ela e as seguintes
+    assinatura: Optional[str] = None  # obrigatória ao aplicar (vem da prévia)
+
+
+@router.post("/deslocar/{evento_id}/previa")
+async def deslocar_previa(
+    evento_id: int,
+    body: DeslocarRequest,
+    db: AsyncSession = Depends(get_db),
+    _=Depends(require_pode_deletar_planejamento),
+):
+    """Prévia do deslocamento do planejamento para uma nova data de início (não grava)."""
+    from app.services import deslocamento as svc_desl
+    try:
+        return await svc_desl.prever(db, evento_id, body.nova_data, body.uc_id)
+    except svc_desl.ErroDeslocamento as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post("/deslocar/{evento_id}/aplicar")
+async def deslocar_aplicar(
+    evento_id: int,
+    body: DeslocarRequest,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(require_pode_deletar_planejamento),
+):
+    """Aplica o deslocamento da prévia (choques são avisados, não bloqueiam). Desfeito pelo Reverter."""
+    from app.services import deslocamento as svc_desl
+    if not body.assinatura:
+        raise HTTPException(status_code=422, detail="Gere a prévia antes de aplicar.")
+    try:
+        return await svc_desl.aplicar(db, evento_id, body.nova_data, body.uc_id, body.assinatura, user.nome)
+    except svc_desl.ErroDeslocamento as e:
+        raise HTTPException(status_code=409 if "mudou" in str(e) else 422, detail=str(e))
+
+
 @router.get("/snapshot/{evento_id}")
 async def get_snapshot(
     evento_id: int,
@@ -2015,6 +2053,11 @@ async def reverter_planejamento(
     snap = res.scalar_one_or_none()
     if not snap:
         raise HTTPException(status_code=404, detail="Nenhum snapshot disponível para este evento.")
+
+    # Deslocamento de datas: volta só as datas das aulas deslocadas
+    from app.services import deslocamento as svc_desl
+    if svc_desl.eh_snapshot_deslocamento(snap):
+        return await svc_desl.reverter(db, snap)
 
     # Deleta aulas atuais não travadas (para dar lugar ao snapshot)
     res_aulas = await db.execute(

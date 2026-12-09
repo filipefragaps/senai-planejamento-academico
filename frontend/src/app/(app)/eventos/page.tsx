@@ -14,11 +14,13 @@ import { PlanejamentoModal, UCParaPlanejar } from "@/components/planejamento-mod
 import { SeducPlanejamento } from "@/components/seduc-planejamento";
 import { UcsSemProfessorModal } from "@/components/ucs-sem-professor-modal";
 import { ConfirmSenhaModal } from "@/components/confirm-senha-modal";
+import { DeslocarPlanejamentoModal } from "@/components/deslocar-planejamento";
+import { getCurrentUser } from "@/lib/auth";
 import { toast } from "sonner";
 import {
   Search, Plus, Upload, Loader2, RefreshCw, ArrowUp, ArrowDown, X, Download,
   ChevronLeft, ChevronRight, Trash2, BarChart3, ArrowRightLeft, UserSearch,
-  Info,
+  Info, CalendarClock,
 } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
 import { downloadModeloBancoDados } from "@/lib/templates";
@@ -1099,6 +1101,8 @@ export default function EventosPage() {
   const [ucFormAberto, setUcFormAberto] = useState(false);
   const [ucForm, setUcForm] = useState({ nome: "", carga_horaria: "" });
   const [limparAberto, setLimparAberto] = useState(false);
+  const [deslocar, setDeslocar] = useState<null | { ucId?: number | null; data?: string }>(null);
+  const podeDeslocar = ["admin", "coordenador"].includes(getCurrentUser()?.perfil ?? "");
   const [excluirEventoConfirm, setExcluirEventoConfirm] = useState(false);
   const [transferirAberto, setTransferirAberto] = useState(false);
   const [confirmSenha, setConfirmSenha] = useState<{ aberto: boolean; titulo: string; descricao?: string; callback: () => void }>({ aberto: false, titulo: "", callback: () => {} });
@@ -1135,7 +1139,7 @@ export default function EventosPage() {
   const { data: cronograma = [], isLoading: loadingCronograma } = useQuery({
     queryKey: ["cronograma", eventoSelecionado?.id],
     queryFn: () => planejamentoApi.cronograma({ evento_id: eventoSelecionado!.id, limit: 1000 }),
-    enabled: !!eventoSelecionado && (abaAtiva === "cronograma" || limparAberto),
+    enabled: !!eventoSelecionado && (abaAtiva === "cronograma" || limparAberto || !!deslocar),
   });
 
   const { data: snapshotInfo } = useQuery({
@@ -1310,11 +1314,22 @@ export default function EventosPage() {
       horario_fim: agendaForm.horario_fim || undefined,
       dias_semana: agendaForm.dias_semana.length > 0 ? agendaForm.dias_semana : undefined,
     }),
-    onSuccess: (updated: any) => {
+    onSuccess: async (updated: any) => {
+      const inicioAntes = eventoSelecionado?.data_inicio;
       setEventoSelecionado((prev) => prev ? { ...prev, ...updated } : prev);
       setAgendaEditando(false);
       qc.invalidateQueries({ queryKey: ["eventos"] });
       toast.success("Configuração de agendamento salva.");
+      // Mudou o início e já há aulas gravadas: oferece deslocar o planejamento junto
+      if (podeDeslocar && agendaForm.data_inicio && agendaForm.data_inicio !== inicioAntes) {
+        try {
+          const aulas = await planejamentoApi.cronograma({ evento_id: eventoSelecionado!.id, limit: 1 });
+          if ((aulas as any[]).length > 0 &&
+              confirm(`O evento já tem aulas planejadas. Deslocar o planejamento para começar em ${agendaForm.data_inicio.split("-").reverse().join("/")}?`)) {
+            setDeslocar({ data: agendaForm.data_inicio });
+          }
+        } catch { /* sem cronograma: nada a deslocar */ }
+      }
     },
     onError: (err: any) => toast.error(err?.response?.data?.detail || "Erro ao salvar configuração"),
   });
@@ -1431,6 +1446,17 @@ export default function EventosPage() {
       }
     }
     return Array.from(visto.entries()).map(([id, nome]) => ({ id, nome }));
+  }, [cronograma]);
+
+  // Início de cada UC (aulas não canceladas) — para "Alterar data de início"
+  const ucsInicio = useMemo(() => {
+    const m = new Map<number, { id: number; nome: string; inicio: string }>();
+    for (const a of cronograma as AulaRow[]) {
+      if (!a.unidade_curricular_id || !a.data || ["Cancelada", "Remarcada", "Substituída"].includes(a.status)) continue;
+      const atual = m.get(a.unidade_curricular_id);
+      if (!atual || a.data < atual.inicio) m.set(a.unidade_curricular_id, { id: a.unidade_curricular_id, nome: a.uc_nome ?? "UC", inicio: a.data });
+    }
+    return Array.from(m.values()).sort((x, y) => x.inicio.localeCompare(y.inicio));
   }, [cronograma]);
 
   function handleApagarTudo() {
@@ -1898,6 +1924,15 @@ export default function EventosPage() {
                       </select>
                     </div>
                   </div>
+                  {podeDeslocar && (
+                    <button
+                      onClick={() => setDeslocar({})}
+                      className="shrink-0 flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-medium border border-blue-200 hover:border-blue-300 rounded px-2 py-1 bg-blue-50 hover:bg-blue-100 transition-colors"
+                      title="Deslocar o planejamento gravado para uma nova data de início (evento inteiro ou uma UC e as seguintes)"
+                    >
+                      <CalendarClock className="h-3 w-3" /> Alterar início
+                    </button>
+                  )}
                   <div className="relative shrink-0">
                     <button
                       onClick={() => { setLimparAberto((v) => !v); setExcluirEventoConfirm(false); setTransferirAberto(false); setTransferirBusca(""); setTransferirDestinoId(null); }}
@@ -2916,6 +2951,24 @@ export default function EventosPage() {
         onSaved={() => qc.invalidateQueries({ queryKey: ["cronograma", eventoSelecionado?.id] })}
       />
 
+      {deslocar && eventoSelecionado && (
+        <DeslocarPlanejamentoModal
+          eventoId={eventoSelecionado.id}
+          nomeTurma={eventoSelecionado.nome_turma}
+          ucs={ucsInicio}
+          inicial={deslocar}
+          onFechar={() => setDeslocar(null)}
+          onAplicado={(r) => {
+            setDeslocar(null);
+            setEventoSelecionado((prev) => prev ? { ...prev, data_inicio: r.evento_inicio_depois, data_fim: r.evento_fim_depois } : prev);
+            qc.invalidateQueries({ queryKey: ["cronograma"] });
+            qc.invalidateQueries({ queryKey: ["eventos"] });
+            qc.invalidateQueries({ queryKey: ["planejamento-snapshot", eventoSelecionado.id] });
+            qc.invalidateQueries({ queryKey: ["regencia-projetada", eventoSelecionado.id] });
+          }}
+        />
+      )}
+
       {/* Diálogo de confirmação de reversão */}
       {reverterConfirm && eventoSelecionado && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
@@ -2925,9 +2978,15 @@ export default function EventosPage() {
               Esta ação irá restaurar o planejamento anterior
               {snapshotInfo?.total_aulas ? ` (${snapshotInfo.total_aulas} aulas)` : ""}.
             </p>
+            {snapshotInfo?.descricao?.startsWith("Deslocamento") ? (
+              <p className="text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 mb-4">
+                {snapshotInfo.descricao}. As aulas deslocadas voltam para as datas anteriores; nada mais é alterado.
+              </p>
+            ) : (
             <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
               O planejamento atual (não alterado manualmente) será substituído. Esta ação não pode ser desfeita.
             </p>
+            )}
             <div className="flex gap-2 justify-end">
               <button
                 onClick={() => setReverterConfirm(false)}
