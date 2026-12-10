@@ -67,7 +67,7 @@ function grupoModalidade(tipo: string | null): string {
   if (t.includes("QUALIFICA") || t.includes("FIC") || t.includes("APERFEI") || t.includes("FORMAÇ") || t.includes("FORMAC")) return "fic";
   return "outros";
 }
-// Fluxos especiais (sábados FIC/EaD, pós, Seduc) continuam na tela individual
+// Fluxos especiais (FIC com sábado, EaD, pós, Seduc) continuam na tela individual; FIC sem sábado entra no lote
 const GRUPOS_INDIVIDUAIS = new Set(["fic", "ead", "pos", "seduc"]);
 
 // ── Página ─────────────────────────────────────────────────────────────────────
@@ -109,7 +109,17 @@ export default function PlanejamentoLotePage() {
   const RESULTADOS_MAX = 80;
 
   function bloqueio(ev: EventoCurso): string | null {
-    if (GRUPOS_INDIVIDUAIS.has(grupoModalidade(ev.tipo_modalidade))) return "Planeje pela tela individual (fluxo próprio da modalidade).";
+    const grupo = grupoModalidade(ev.tipo_modalidade);
+    // FIC só tem fluxo próprio quando há sábado (escolha dos sábados sem aula); de segunda a sexta é planejamento comum
+    if (grupo === "fic" && ev.dias_semana.includes(5)) return "FIC com sábado: planeje pela tela individual para escolher os sábados sem aula.";
+    if (grupo !== "fic" && GRUPOS_INDIVIDUAIS.has(grupo)) {
+      const motivo: Record<string, string> = {
+        ead: "EaD: planeje pela tela individual (sábados e horários EaD).",
+        pos: "Pós-graduação: planeje pela tela individual (encontros quinzenais).",
+        seduc: "SEDUC: planeje pela tela individual (fluxo próprio da SEDUC).",
+      };
+      return motivo[grupo] ?? "Planeje pela tela individual (fluxo próprio da modalidade).";
+    }
     if (!ev.curso_id) return "Evento sem curso cadastrado.";
     return null;
   }
