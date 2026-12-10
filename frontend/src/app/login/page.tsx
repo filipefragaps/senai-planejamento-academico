@@ -84,11 +84,16 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="card p-8 shadow-xl">
           <div className="flex flex-col items-center mb-8">
-            <img
-              src="/senai-logo.png"
-              alt="SENAI - Serviço Nacional de Aprendizagem Industrial"
-              className="w-full max-w-[300px] h-auto"
-            />
+            <div className="w-[280px] max-w-full shrink-0">
+              <img
+                src="/senai-logo.png"
+                alt="SENAI - Serviço Nacional de Aprendizagem Industrial"
+                width={1818}
+                height={459}
+                className="block w-full h-auto object-contain"
+                style={{ aspectRatio: "1818 / 459" }}
+              />
+            </div>
             <h1 className="sr-only">SENAI</h1>
             <p className="text-sm text-gray-500 text-center mt-4">
               Sistema de Planejamento Acadêmico
