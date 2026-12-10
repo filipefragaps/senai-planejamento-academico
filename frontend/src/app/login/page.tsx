@@ -3,7 +3,6 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle } from "lucide-react";
-import { GraduationCap } from "lucide-react";
 import { authApi } from "@/lib/api";
 import { setToken } from "@/lib/auth";
 
@@ -85,11 +84,13 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="card p-8 shadow-xl">
           <div className="flex flex-col items-center mb-8">
-            <div className="flex items-center justify-center w-16 h-16 rounded-full bg-[#003B8E] mb-4">
-              <GraduationCap className="h-8 w-8 text-white" />
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900">SENAI</h1>
-            <p className="text-sm text-gray-500 text-center mt-1">
+            <img
+              src="/senai-logo.png"
+              alt="SENAI - Serviço Nacional de Aprendizagem Industrial"
+              className="w-full max-w-[300px] h-auto"
+            />
+            <h1 className="sr-only">SENAI</h1>
+            <p className="text-sm text-gray-500 text-center mt-4">
               Sistema de Planejamento Acadêmico
             </p>
           </div>
