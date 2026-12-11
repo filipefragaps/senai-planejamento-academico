@@ -133,6 +133,14 @@ function getGrupoModalidade(tipoModalidade: string | null | undefined): GrupoMod
   return "outros";
 }
 
+/** Grupo do EVENTO: a modalidade da oferta/do próprio evento vem antes do tipo do curso (o mesmo curso é
+ *  ofertado presencial, EaD e SEDUC). Curso com "SEDUC" no nome é sempre SEDUC. */
+function grupoDoEvento(e: { tipo_modalidade?: string | null; tipo_curso?: string | null; nome_curso?: string | null; disciplina?: string | null } | null | undefined): GrupoModalidade {
+  if (!e) return "outros";
+  if (/\bSEDUC\b/i.test(`${e.nome_curso ?? ""} ${e.disciplina ?? ""}`)) return "seduc";
+  return getGrupoModalidade(e.tipo_modalidade || e.tipo_curso);
+}
+
 const GRUPO_BADGE: Record<GrupoModalidade, { label: string; cls: string }> = {
   fic:      { label: "FIC", cls: "bg-green-100 text-green-800 border-green-200" },
   tecnico:  { label: "Técnico Presencial", cls: "bg-blue-100 text-blue-800 border-blue-200" },
@@ -1223,7 +1231,7 @@ export default function EventosPage() {
 
   useEffect(() => {
     if (!eventoSelecionado) return;
-    const grupo = getGrupoModalidade(eventoSelecionado.tipo_curso || eventoSelecionado.tipo_modalidade);
+    const grupo = grupoDoEvento(eventoSelecionado);
     setModoSuperior(grupo === "superior");
     setModoDistribuido(false);
     setSabadosEad({});
@@ -1503,7 +1511,7 @@ export default function EventosPage() {
   const contagemPorGrupo = useMemo(() => {
     const c: Partial<Record<GrupoModalidade, number>> = {};
     for (const e of (eventos as Evento[])) {
-      const g = getGrupoModalidade(e.tipo_curso || e.tipo_modalidade);
+      const g = grupoDoEvento(e);
       c[g] = (c[g] ?? 0) + 1;
     }
     return c;
@@ -1545,7 +1553,7 @@ export default function EventosPage() {
         const matchTurno = !turnoFiltro || e.turno === turnoFiltro;
         const matchCoordenador = !coordenadorFiltro
           || (coordenadorFiltro === "__sem__" ? !e.coordenador : e.coordenador === coordenadorFiltro);
-        const matchGrupo = !grupoFiltro || getGrupoModalidade(e.tipo_curso || e.tipo_modalidade) === grupoFiltro;
+        const matchGrupo = !grupoFiltro || grupoDoEvento(e) === grupoFiltro;
         let matchAno = true;
         let matchSemestre = true;
         if ((anoFiltro || semestreFiltro) && e.data_inicio) {
@@ -1729,7 +1737,7 @@ export default function EventosPage() {
               const ativo = grupoFiltro === grupo;
               const pct = statusCounts.total > 0 ? Math.round((count / statusCounts.total) * 100) : 0;
               const eventosDoGrupo = (eventos as Evento[])
-                .filter((e) => getGrupoModalidade(e.tipo_curso || e.tipo_modalidade) === grupo)
+                .filter((e) => grupoDoEvento(e) === grupo)
                 .slice(0, 5);
               return (
                 <button
@@ -2133,7 +2141,7 @@ export default function EventosPage() {
 
                       {/* ── Badge de modalidade ── */}
                       {(() => {
-                        const grupo = getGrupoModalidade(eventoSelecionado?.tipo_curso || eventoSelecionado?.tipo_modalidade);
+                        const grupo = grupoDoEvento(eventoSelecionado);
                         const badge = GRUPO_BADGE[grupo];
                         const pasta = eventoSelecionado?.pasta;
                         if (!eventoSelecionado?.tipo_modalidade && !pasta) return null;
@@ -2189,7 +2197,7 @@ export default function EventosPage() {
                             {!agendaEditando ? (
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-3 flex-wrap">
-                                  {semDias && getGrupoModalidade(eventoSelecionado?.tipo_curso || eventoSelecionado?.tipo_modalidade) !== "seduc" ? (
+                                  {semDias && grupoDoEvento(eventoSelecionado) !== "seduc" ? (
                                     <span className="text-amber-800 font-medium">
                                       ⚠ Dias da semana não configurados — o planejamento automático não funcionará.
                                     </span>
@@ -2316,7 +2324,7 @@ export default function EventosPage() {
 
                       {/* ── Painéis específicos por modalidade ── */}
                       {(() => {
-                        const grupo = getGrupoModalidade(eventoSelecionado?.tipo_curso || eventoSelecionado?.tipo_modalidade);
+                        const grupo = grupoDoEvento(eventoSelecionado);
                         const dataInicio = eventoSelecionado?.data_inicio ?? "";
                         const dataFim = eventoSelecionado?.data_fim ?? "";
 
@@ -2657,7 +2665,7 @@ export default function EventosPage() {
 
                                 {/* Modo Ensino Superior */}
                                 {(() => {
-                                  const grupo = getGrupoModalidade(eventoSelecionado?.tipo_curso || eventoSelecionado?.tipo_modalidade);
+                                  const grupo = grupoDoEvento(eventoSelecionado);
                                   const autoSuperior = grupo === "superior";
                                   return (
                                     <div className={cn(
@@ -2756,7 +2764,7 @@ export default function EventosPage() {
                                             Reverter
                                           </button>
                                         )}
-                                        {getGrupoModalidade(eventoSelecionado?.tipo_curso || eventoSelecionado?.tipo_modalidade) !== "seduc" && <button
+                                        {grupoDoEvento(eventoSelecionado) !== "seduc" && <button
                                           onClick={() => setGerarAberto(true)}
                                           disabled={gerarBloqueado}
                                           className="btn-primary flex items-center gap-1.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"

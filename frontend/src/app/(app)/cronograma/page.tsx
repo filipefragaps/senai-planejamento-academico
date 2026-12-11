@@ -190,7 +190,7 @@ export default function CronogramaPage() {
       const matchQ = !q || [e.nome_turma ?? "", e.disciplina ?? "", e.nome_curso ?? ""]
         .some((s: string) => s.toLowerCase().includes(q));
       const matchM = codigosModalidadesFiltro.size === 0 ||
-        codigosModalidadesFiltro.has(codigoModalidade(e.tipo_curso));
+        codigosModalidadesFiltro.has(codigoModalidade(e.tipo_modalidade || e.tipo_curso));
       const matchC = coordenadorFiltros.length === 0 ||
         (coordenadorFiltros.includes("__sem__") && !e.coordenador) ||
         (e.coordenador && coordenadorFiltros.includes(e.coordenador));
