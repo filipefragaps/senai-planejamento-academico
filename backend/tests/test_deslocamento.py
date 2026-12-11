@@ -161,6 +161,19 @@ async def test_desloca_a_partir_de_uma_aula_leva_todas_as_ucs_seguintes(client, 
     assert await _datas(db_session, c["ev"], c["a"]) == ["2031-03-03", "2031-03-05", "2031-03-17", "2031-03-19"]
     assert await _datas(db_session, c["ev"], c["b"]) == ["2031-03-24", "2031-03-26", "2031-03-31", "2031-04-02"]
 
+    # Voltar para trás a partir de uma aula: a de 17/03 volta para 10/03 e tudo o que vem depois recua junto
+    ref2 = (await db_session.execute(select(Aula.id).where(
+        Aula.evento_id == c["ev"], Aula.data == D("2031-03-17")).execution_options(populate_existing=True))).scalar_one()
+    p = (await client.post(f"{url}/previa", headers=_hdr(admin), json={"nova_data": "2031-03-10", "aula_id": ref2})).json()
+    assert p["aulas_deslocadas"] == 6 and p["inicio_depois"] == "2031-03-10"
+    r = await client.post(f"{url}/aplicar", headers=_hdr(admin),
+                          json={"nova_data": "2031-03-10", "aula_id": ref2, "assinatura": p["assinatura"]})
+    assert r.status_code == 200, r.text
+    assert await _datas(db_session, c["ev"], c["a"]) == ["2031-03-03", "2031-03-05", "2031-03-10", "2031-03-12"]
+    assert await _datas(db_session, c["ev"], c["b"]) == ["2031-03-17", "2031-03-19", "2031-03-24", "2031-03-26"]
+    ev = await db_session.get(Evento, c["ev"], populate_existing=True)
+    assert ev.data_fim == D("2031-03-26")  # o fim do evento acompanha a última aula, também para trás
+
 
 async def test_horarios_diferentes_por_dia_mantem_dia_da_semana(client, db_session):
     try:

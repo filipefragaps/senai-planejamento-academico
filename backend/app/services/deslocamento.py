@@ -247,7 +247,6 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
 
     plano = sorted((a.id, a.data.isoformat(), mapa[a.data].isoformat()) for a in mover)
     assinatura = hashlib.sha256(json.dumps([evento_id, uc_id, aula_id, nova_data.isoformat(), plano]).encode()).hexdigest()[:16]
-    parcial = uc_id is not None or ref is not None
 
     return {
         "evento": ev, "mover": mover, "mapa": mapa,
@@ -259,7 +258,7 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
             "evento_inicio_antes": ev.data_inicio.isoformat() if ev.data_inicio else None,
             "evento_fim_antes": ev.data_fim.isoformat() if ev.data_fim else None,
             "evento_inicio_depois": novo_inicio.isoformat(),
-            "evento_fim_depois": max(novo_fim, ev.data_fim).isoformat() if (parcial and ev.data_fim) else novo_fim.isoformat(),
+            "evento_fim_depois": max(novo_fim, ev.data_fim).isoformat() if (uc_id is not None and ev.data_fim) else novo_fim.isoformat(),
             "ucs": [{**{k: v for k, v in r.items() if k != "professores"},
                      "inicio_antes": r["inicio_antes"].isoformat(), "fim_antes": r["fim_antes"].isoformat(),
                      "inicio_depois": r["inicio_depois"].isoformat(), "fim_depois": r["fim_depois"].isoformat(),
