@@ -133,3 +133,30 @@ async def test_desloca_uc_e_seguintes_e_permissao(client, db_session):
                            json={"nova_data": "2031-03-10", "uc_id": c["b"]})).json()
     b = p["ucs"][0]
     assert b["inicio_depois"] == "2031-03-17"  # 08 e 10/03 são da UC A
+
+
+async def test_desloca_a_partir_de_uma_aula_leva_todas_as_ucs_seguintes(client, db_session):
+    # O feriado do 1º teste pode sobrar no SQLite compartilhado: este cenário é sem feriado
+    await db_session.execute(delete(CalendarioAcademico).where(CalendarioAcademico.data == D("2031-03-19")))
+    admin = await _usuario(db_session, "admin", "Admin")
+    c = await _cenario(db_session)
+    url = f"/api/v1/planejamento/deslocar/{c['ev']}"
+    ref = (await db_session.execute(select(Aula.id).where(
+        Aula.evento_id == c["ev"], Aula.unidade_curricular_id == c["a"], Aula.data == D("2031-03-10")))).scalar_one()
+    realizada = (await db_session.execute(select(Aula.id).where(
+        Aula.evento_id == c["ev"], Aula.status == "Realizada"))).scalar_one()
+
+    # Aula já realizada não serve de ponto de partida
+    r = await client.post(f"{url}/previa", headers=_hdr(admin), json={"nova_data": "2031-03-17", "aula_id": realizada})
+    assert r.status_code == 422
+
+    r = await client.post(f"{url}/previa", headers=_hdr(admin), json={"nova_data": "2031-03-17", "aula_id": ref})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["aulas_deslocadas"] == 6 and p["inicio_antes"] == "2031-03-10" and p["inicio_depois"] == "2031-03-17"
+    r = await client.post(f"{url}/aplicar", headers=_hdr(admin),
+                          json={"nova_data": "2031-03-17", "aula_id": ref, "assinatura": p["assinatura"]})
+    assert r.status_code == 200, r.text
+    # As aulas de A antes da aula escolhida ficam; dali em diante A e B andam uma semana
+    assert await _datas(db_session, c["ev"], c["a"]) == ["2031-03-03", "2031-03-05", "2031-03-17", "2031-03-19"]
+    assert await _datas(db_session, c["ev"], c["b"]) == ["2031-03-24", "2031-03-26", "2031-03-31", "2031-04-02"]

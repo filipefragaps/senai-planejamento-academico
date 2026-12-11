@@ -8,6 +8,8 @@ Regras:
 - Não mexe em aula Realizada, Cancelada, Substituída, Remarcada nem com diário lançado.
 - UC: a UC escolhida e as que começam depois dela (no mesmo evento) andam juntas. UCs que já estavam em
   andamento antes ficam onde estão; as datas que elas ocupam são puladas.
+- A partir de uma aula: essa aula e TODAS as aulas do evento na mesma data ou depois (de qualquer UC) andam
+  juntas; as anteriores ficam onde estão.
 - Choques (docente em outra turma, indisponibilidade, ambiente ocupado, pré-requisito) são AVISADOS; a
   aplicação é permitida mesmo assim.
 - Antes de aplicar grava um snapshot (datas antes/depois) que o "Reverter" do planejamento desfaz.
@@ -50,7 +52,8 @@ def _sobrepoe(a_ini, a_fim, b_ini, b_fim) -> bool:
     return bool(a_ini and a_fim and b_ini and b_fim and a_ini < b_fim and b_ini < a_fim)
 
 
-async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: int | None) -> dict:
+async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: int | None,
+                    aula_id: int | None = None) -> dict:
     ev = await db.get(Evento, evento_id)
     if not ev:
         raise ErroDeslocamento("Evento não encontrado")
@@ -66,7 +69,16 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
         raise ErroDeslocamento("Não há aulas a deslocar: todas já foram realizadas, canceladas ou têm diário.")
 
     # Conjunto que se move
-    if uc_id is None:
+    ref: Aula | None = None
+    if aula_id is not None:
+        uc_id = None
+        ref = next((a for a in aulas if a.id == aula_id), None)
+        if ref is None:
+            raise ErroDeslocamento("A aula escolhida não pertence a este evento.")
+        if ref.status in STATUS_FIXOS or ref.id in com_diario:
+            raise ErroDeslocamento("A aula escolhida já foi realizada, cancelada ou tem diário: escolha uma aula ainda não dada.")
+        mover = [a for a in moviveis if a.data >= ref.data]
+    elif uc_id is None:
         mover = moviveis
     else:
         da_uc = [a for a in moviveis if a.unidade_curricular_id == uc_id]
@@ -121,6 +133,8 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
     if any(a.status not in STATUS_FIXOS and a.id in com_diario for a in aulas):
         avisos.append("Aulas com diário lançado não foram deslocadas.")
     fixas = [a for a in aulas if a.status in ("Realizada",)]
+    if ref is not None:
+        fixas = [a for a in fixas if a.data >= ref.data]
     if uc_id is None and fixas:
         avisos.append(f"{len(fixas)} aula(s) já realizada(s) permanecem nas datas originais.")
 
@@ -222,19 +236,20 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
                       "O fim do evento será atualizado.")
 
     plano = sorted((a.id, a.data.isoformat(), mapa[a.data].isoformat()) for a in mover)
-    assinatura = hashlib.sha256(json.dumps([evento_id, uc_id, nova_data.isoformat(), plano]).encode()).hexdigest()[:16]
+    assinatura = hashlib.sha256(json.dumps([evento_id, uc_id, aula_id, nova_data.isoformat(), plano]).encode()).hexdigest()[:16]
+    parcial = uc_id is not None or ref is not None
 
     return {
         "evento": ev, "mover": mover, "mapa": mapa,
         "resposta": {
-            "evento_id": evento_id, "uc_id": uc_id, "nova_data": nova_data.isoformat(),
+            "evento_id": evento_id, "uc_id": uc_id, "aula_id": aula_id, "nova_data": nova_data.isoformat(),
             "assinatura": assinatura,
             "aulas_deslocadas": len(mover),
             "inicio_antes": primeira_antiga.isoformat(), "inicio_depois": primeira_nova.isoformat(),
             "evento_inicio_antes": ev.data_inicio.isoformat() if ev.data_inicio else None,
             "evento_fim_antes": ev.data_fim.isoformat() if ev.data_fim else None,
             "evento_inicio_depois": novo_inicio.isoformat(),
-            "evento_fim_depois": max(novo_fim, ev.data_fim).isoformat() if (uc_id and ev.data_fim) else novo_fim.isoformat(),
+            "evento_fim_depois": max(novo_fim, ev.data_fim).isoformat() if (parcial and ev.data_fim) else novo_fim.isoformat(),
             "ucs": [{**{k: v for k, v in r.items() if k != "professores"},
                      "inicio_antes": r["inicio_antes"].isoformat(), "fim_antes": r["fim_antes"].isoformat(),
                      "inicio_depois": r["inicio_depois"].isoformat(), "fim_depois": r["fim_depois"].isoformat(),
@@ -246,13 +261,14 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
     }
 
 
-async def prever(db: AsyncSession, evento_id: int, nova_data: date, uc_id: int | None = None) -> dict:
-    return (await _calcular(db, evento_id, nova_data, uc_id))["resposta"]
+async def prever(db: AsyncSession, evento_id: int, nova_data: date, uc_id: int | None = None,
+                 aula_id: int | None = None) -> dict:
+    return (await _calcular(db, evento_id, nova_data, uc_id, aula_id))["resposta"]
 
 
 async def aplicar(db: AsyncSession, evento_id: int, nova_data: date, uc_id: int | None, assinatura: str,
-                  usuario_nome: str | None = None) -> dict:
-    calc = await _calcular(db, evento_id, nova_data, uc_id)
+                  usuario_nome: str | None = None, aula_id: int | None = None) -> dict:
+    calc = await _calcular(db, evento_id, nova_data, uc_id, aula_id)
     resp = calc["resposta"]
     if resp["assinatura"] != assinatura:
         raise ErroDeslocamento("O planejamento mudou desde a prévia. Gere a prévia de novo antes de aplicar.")
@@ -272,7 +288,12 @@ async def aplicar(db: AsyncSession, evento_id: int, nova_data: date, uc_id: int 
     )).scalars().all()
     for s in antigos[1:]:  # mantém o mais recente + o novo
         await db.delete(s)
-    alvo = "evento" if uc_id is None else f"UC {resp['ucs'][0]['uc_nome'] if resp['ucs'] else uc_id} e seguintes"
+    if aula_id is not None:
+        alvo = f"planejamento a partir de {_br(date.fromisoformat(resp['inicio_antes']))}"
+    elif uc_id is None:
+        alvo = "evento"
+    else:
+        alvo = f"UC {resp['ucs'][0]['uc_nome'] if resp['ucs'] else uc_id} e seguintes"
     db.add(PlanejamentoSnapshot(
         evento_id=evento_id, aulas_snapshot=[snap], total_aulas=len(calc["mover"]),
         descricao=(f"Deslocamento do {alvo}: início {_br(date.fromisoformat(resp['inicio_antes']))} → "

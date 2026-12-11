@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, aulasApi, professoresApi, planejamentoApi, cursosApi, ambientesApi, eventosApi } from "@/lib/api";
 import { Hash } from "lucide-react";
 import { toast } from "sonner";
-import { X, Save, Loader2, Lock, RefreshCw, UserCheck, Calendar, ChevronDown, ChevronRight, BookOpen, Link2, Unlink } from "lucide-react";
+import { X, Save, Loader2, Lock, RefreshCw, UserCheck, Calendar, CalendarClock, ChevronDown, ChevronRight, BookOpen, Link2, Unlink } from "lucide-react";
 import type { AulaRow } from "@/components/cronograma-table";
 
 const STATUS_OPTIONS = ["Agendada", "Realizada", "Cancelada", "Substituída", "Remarcada"];
@@ -32,9 +32,11 @@ interface Props {
   eventoId?: number;
   onClose: () => void;
   onSaved?: () => void;
+  /** Abre o "Alterar início" a partir desta aula (ela e tudo o que vem depois no evento) */
+  onDeslocarAPartir?: (aula: AulaRow) => void;
 }
 
-export function AulaEditDrawer({ aula, eventoId, onClose, onSaved }: Props) {
+export function AulaEditDrawer({ aula, eventoId, onClose, onSaved, onDeslocarAPartir }: Props) {
   const qc = useQueryClient();
   const [form, setForm] = useState({
     professor_id: "" as string | number,
@@ -376,6 +378,16 @@ export function AulaEditDrawer({ aula, eventoId, onClose, onSaved }: Props) {
           </div>
           {aula.uc_nome && (
             <p className="text-xs text-gray-700 mt-1 font-medium truncate">{aula.uc_nome}</p>
+          )}
+          {onDeslocarAPartir && !["Realizada", "Cancelada", "Substituída", "Remarcada"].includes(aula.status) && (
+            <button
+              type="button"
+              onClick={() => onDeslocarAPartir(aula)}
+              className="mt-2 inline-flex items-center gap-1.5 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100"
+              title="Muda a data desta aula e de todas as aulas do evento que vêm depois dela, inclusive das outras UCs"
+            >
+              <CalendarClock className="h-3.5 w-3.5" /> Mudar data daqui em diante
+            </button>
           )}
         </div>
 

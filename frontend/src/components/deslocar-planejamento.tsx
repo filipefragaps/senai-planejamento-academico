@@ -20,6 +20,7 @@ const TIPO_CHOQUE: Record<string, string> = {
 };
 
 export type UCResumo = { id: number; nome: string; inicio: string };
+export type AulaPartida = { id: number; data: string; uc_nome?: string | null; horario?: string | null };
 
 export function DeslocarPlanejamentoModal({
   eventoId, nomeTurma, ucs, inicial, onFechar, onAplicado,
@@ -27,16 +28,17 @@ export function DeslocarPlanejamentoModal({
   eventoId: number;
   nomeTurma: string;
   ucs: UCResumo[];
-  inicial?: { ucId?: number | null; data?: string };
+  inicial?: { ucId?: number | null; data?: string; aula?: AulaPartida };
   onFechar: () => void;
   onAplicado: (r: PreviaDeslocamento) => void;
 }) {
-  const [modo, setModo] = useState<"evento" | "uc">(inicial?.ucId ? "uc" : "evento");
+  const aulaPartida = inicial?.aula;
+  const [modo, setModo] = useState<"evento" | "uc" | "aula">(aulaPartida ? "aula" : inicial?.ucId ? "uc" : "evento");
   const [ucId, setUcId] = useState<number | null>(inicial?.ucId ?? ucs[0]?.id ?? null);
   const [data, setData] = useState(inicial?.data ?? "");
   const [previa, setPrevia] = useState<PreviaDeslocamento | null>(null);
 
-  const corpo = { nova_data: data, uc_id: modo === "uc" ? ucId : null };
+  const corpo = { nova_data: data, uc_id: modo === "uc" ? ucId : null, aula_id: modo === "aula" ? aulaPartida?.id ?? null : null };
   const gerar = useMutation({
     mutationFn: () => planejamentoApi.deslocarPrevia(eventoId, corpo),
     onSuccess: setPrevia,
@@ -81,17 +83,18 @@ export function DeslocarPlanejamentoModal({
           <div className="overflow-y-auto px-5 py-4 space-y-4">
             {/* Escolha */}
             <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {(["evento", "uc"] as const).map((m) => (
+              <div className={cn("grid grid-cols-1 gap-2", aulaPartida ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+                {((aulaPartida ? ["aula", "evento", "uc"] : ["evento", "uc"]) as ("evento" | "uc" | "aula")[]).map((m) => (
                   <button key={m} type="button" onClick={() => { setModo(m); setPrevia(null); }}
                     className={cn("rounded-lg border px-3 py-2 text-left",
                       modo === m ? "border-blue-500 bg-blue-50" : "border-gray-200 hover:border-gray-300")}>
                     <p className={cn("text-sm font-medium", modo === m ? "text-blue-800" : "text-gray-700")}>
-                      {m === "evento" ? "Evento inteiro" : "Uma UC e as seguintes"}
+                      {m === "evento" ? "Evento inteiro" : m === "uc" ? "Uma UC e as seguintes" : "Desta aula em diante"}
                     </p>
                     <p className="text-[11px] text-gray-500">
                       {m === "evento" ? "Todas as aulas ainda não realizadas passam a começar na nova data."
-                                      : "A UC começa na nova data e as que vêm depois dela andam junto."}
+                        : m === "uc" ? "A UC começa na nova data e as que vêm depois dela andam junto."
+                        : "Esta aula e todas as do evento a partir do mesmo dia, de qualquer UC, andam junto."}
                     </p>
                   </button>
                 ))}
@@ -104,7 +107,7 @@ export function DeslocarPlanejamentoModal({
                     </select>
                   </label>
                 )}
-                <label className="text-xs text-gray-600">Nova data de início
+                <label className="text-xs text-gray-600">{modo === "aula" ? "Nova data desta aula" : "Nova data de início"}
                   <input type="date" value={data} onChange={(e) => { setData(e.target.value); setPrevia(null); }} className="input text-sm mt-0.5 w-44" />
                 </label>
                 {data && <span className="text-xs text-gray-500 pb-2">{diaSemana(data)}</span>}
@@ -113,6 +116,12 @@ export function DeslocarPlanejamentoModal({
                   {gerar.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Ver prévia
                 </button>
               </div>
+              {modo === "aula" && aulaPartida && (
+                <p className="text-[11px] text-gray-500">
+                  Aula escolhida: <b>{br(aulaPartida.data)}</b> ({diaSemana(aulaPartida.data)}){aulaPartida.horario ? ` ${aulaPartida.horario}` : ""}
+                  {aulaPartida.uc_nome ? ` · ${aulaPartida.uc_nome}` : ""}. As aulas antes dessa data ficam onde estão.
+                </p>
+              )}
               {modo === "uc" && ucSel && <p className="text-[11px] text-gray-500">Hoje {ucSel.nome} começa em {br(ucSel.inicio)} ({diaSemana(ucSel.inicio)}).</p>}
               <p className="text-[11px] text-gray-500">
                 Cada aula vai para a próxima data letiva do <b>mesmo dia da semana</b>, pulando feriados e recessos. Professor, horário,

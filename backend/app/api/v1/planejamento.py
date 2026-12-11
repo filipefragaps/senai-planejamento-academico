@@ -1972,6 +1972,7 @@ async def confirmar(
 class DeslocarRequest(BaseModel):
     nova_data: date
     uc_id: Optional[int] = None  # None = evento inteiro; UC = ela e as seguintes
+    aula_id: Optional[int] = None  # a partir desta aula: ela e tudo o que vem na mesma data ou depois (qualquer UC)
     assinatura: Optional[str] = None  # obrigatória ao aplicar (vem da prévia)
 
 
@@ -1985,7 +1986,7 @@ async def deslocar_previa(
     """Prévia do deslocamento do planejamento para uma nova data de início (não grava)."""
     from app.services import deslocamento as svc_desl
     try:
-        return await svc_desl.prever(db, evento_id, body.nova_data, body.uc_id)
+        return await svc_desl.prever(db, evento_id, body.nova_data, body.uc_id, body.aula_id)
     except svc_desl.ErroDeslocamento as e:
         raise HTTPException(status_code=422, detail=str(e))
 
@@ -2002,7 +2003,8 @@ async def deslocar_aplicar(
     if not body.assinatura:
         raise HTTPException(status_code=422, detail="Gere a prévia antes de aplicar.")
     try:
-        return await svc_desl.aplicar(db, evento_id, body.nova_data, body.uc_id, body.assinatura, user.nome)
+        return await svc_desl.aplicar(db, evento_id, body.nova_data, body.uc_id, body.assinatura, user.nome,
+                                      aula_id=body.aula_id)
     except svc_desl.ErroDeslocamento as e:
         raise HTTPException(status_code=409 if "mudou" in str(e) else 422, detail=str(e))
 

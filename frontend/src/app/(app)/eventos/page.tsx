@@ -14,7 +14,7 @@ import { PlanejamentoModal, UCParaPlanejar } from "@/components/planejamento-mod
 import { SeducPlanejamento } from "@/components/seduc-planejamento";
 import { UcsSemProfessorModal } from "@/components/ucs-sem-professor-modal";
 import { ConfirmSenhaModal } from "@/components/confirm-senha-modal";
-import { DeslocarPlanejamentoModal } from "@/components/deslocar-planejamento";
+import { DeslocarPlanejamentoModal, type AulaPartida } from "@/components/deslocar-planejamento";
 import { getCurrentUser } from "@/lib/auth";
 import { toast } from "sonner";
 import {
@@ -1101,7 +1101,7 @@ export default function EventosPage() {
   const [ucFormAberto, setUcFormAberto] = useState(false);
   const [ucForm, setUcForm] = useState({ nome: "", carga_horaria: "" });
   const [limparAberto, setLimparAberto] = useState(false);
-  const [deslocar, setDeslocar] = useState<null | { ucId?: number | null; data?: string }>(null);
+  const [deslocar, setDeslocar] = useState<null | { ucId?: number | null; data?: string; aula?: AulaPartida }>(null);
   const podeDeslocar = ["admin", "coordenador"].includes(getCurrentUser()?.perfil ?? "");
   const [excluirEventoConfirm, setExcluirEventoConfirm] = useState(false);
   const [transferirAberto, setTransferirAberto] = useState(false);
@@ -2966,6 +2966,11 @@ export default function EventosPage() {
         eventoId={eventoSelecionado?.id}
         onClose={() => setAulaEditando(null)}
         onSaved={() => qc.invalidateQueries({ queryKey: ["cronograma", eventoSelecionado?.id] })}
+        onDeslocarAPartir={podeDeslocar && eventoSelecionado ? (a) => {
+          setAulaEditando(null);
+          setDeslocar({ aula: { id: a.id, data: a.data ?? "", uc_nome: a.uc_nome,
+                                horario: a.horario_inicio ? `${a.horario_inicio}${a.horario_fim ? `–${a.horario_fim}` : ""}` : null } });
+        } : undefined}
       />
 
       {deslocar && eventoSelecionado && (
