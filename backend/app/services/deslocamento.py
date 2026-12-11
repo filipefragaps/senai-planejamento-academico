@@ -1,9 +1,12 @@
 """Deslocar o planejamento já gravado de um evento (ou de uma UC e das seguintes) para uma nova data de início.
 
 Regras:
-- Desloca por ENCONTROS, mantendo o dia da semana: cada aula vai para a próxima data letiva do mesmo dia
-  da semana, a partir da nova data (feriados/recessos continuam pulados). Todas as aulas de uma mesma
-  data andam juntas (divisão de turma, várias aulas no dia).
+- Desloca por ENCONTROS (todas as aulas de uma mesma data andam juntas: divisão de turma, várias aulas no dia),
+  pulando feriados/recessos:
+  · horário igual em todos os dias → em SEQUÊNCIA: o k-ésimo encontro vai para a k-ésima data letiva da turma
+    (nos dias da semana dela) a partir da nova data. Um feriado no meio não deixa buracos.
+  · horários diferentes por dia (ex.: noite na semana e manhã no sábado) → mantendo o DIA DA SEMANA: o k-ésimo
+    encontro de cada dia vai para a k-ésima data letiva livre daquele dia.
 - Mantém professor, horário, ambiente, UC e ordem. A carga horária não muda.
 - Não mexe em aula Realizada, Cancelada, Substituída, Remarcada nem com diário lançado.
 - UC: a UC escolhida e as que começam depois dela (no mesmo evento) andam juntas. UCs que já estavam em
@@ -97,15 +100,22 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
     # Datas da turma que continuam ocupadas por aulas que não se movem (puladas no deslocamento)
     ocupadas = {a.data for a in aulas if a.id not in ids_mover and a.status not in STATUS_IGNORADOS}
 
-    # Mapeamento por dia da semana: k-ésima data antiga do dia W → k-ésima data letiva livre de W ≥ nova_data
     datas_antigas = sorted({a.data for a in mover})
-    por_dia: dict[int, list[date]] = defaultdict(list)
-    for d in datas_antigas:
-        por_dia[d.weekday()].append(d)
     horizonte = nova_data + timedelta(days=365 * 3)
-    # Cada dia da semana anda o mesmo intervalo de calendário (preserva a distância entre UCs de dias diferentes)
-    delta = nova_data - datas_antigas[0]
     mapa: dict[date, date] = {}
+    horarios = {(a.horario_inicio, a.horario_fim) for a in mover}
+    if len(horarios) == 1:
+        # Em sequência: k-ésimo encontro → k-ésima data letiva livre da turma ≥ nova_data
+        dias_turma = sorted({d.weekday() for d in datas_antigas})
+        candidatas = [d for d in await get_datas_letivas(nova_data, horizonte, dias_turma, db) if d not in ocupadas]
+        if len(candidatas) < len(datas_antigas):
+            raise ErroDeslocamento("O calendário letivo não tem datas suficientes a partir da nova data.")
+        mapa = dict(zip(datas_antigas, candidatas))
+    por_dia: dict[int, list[date]] = defaultdict(list)
+    for d in ([] if mapa else datas_antigas):
+        por_dia[d.weekday()].append(d)
+    # Por dia da semana: cada dia anda o mesmo intervalo de calendário (preserva a distância entre UCs de dias diferentes)
+    delta = nova_data - datas_antigas[0]
     for w, antigas in por_dia.items():
         inicio_w = max(nova_data, antigas[0] + delta)
         candidatas = [d for d in await get_datas_letivas(inicio_w, horizonte, [w], db) if d not in ocupadas]

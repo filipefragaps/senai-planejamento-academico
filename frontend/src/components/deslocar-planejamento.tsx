@@ -124,7 +124,8 @@ export function DeslocarPlanejamentoModal({
               )}
               {modo === "uc" && ucSel && <p className="text-[11px] text-gray-500">Hoje {ucSel.nome} começa em {br(ucSel.inicio)} ({diaSemana(ucSel.inicio)}).</p>}
               <p className="text-[11px] text-gray-500">
-                Cada aula vai para a próxima data letiva do <b>mesmo dia da semana</b>, pulando feriados e recessos. Professor, horário,
+                As aulas ocupam, em sequência, as próximas datas letivas da turma, pulando feriados e recessos (se a turma tem
+                horários diferentes por dia, cada aula fica no <b>mesmo dia da semana</b>). Professor, horário,
                 ambiente e carga horária não mudam. Aulas realizadas, canceladas ou com diário ficam onde estão.
               </p>
             </div>
