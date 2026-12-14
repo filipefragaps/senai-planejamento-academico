@@ -198,3 +198,28 @@ async def test_horarios_diferentes_por_dia_mantem_dia_da_semana(client, db_sessi
         await db_session.rollback()
         await db_session.execute(delete(CalendarioAcademico).where(CalendarioAcademico.data == D("2031-03-19")))
         await db_session.commit()
+
+
+async def test_uma_uc_por_dia_mantem_dia_da_semana(client, db_session):
+    """Mesmo horário, mas segunda é uma UC e quarta é outra: cada uma continua no seu dia."""
+    try:
+        await db_session.execute(delete(CalendarioAcademico).where(CalendarioAcademico.data == D("2031-03-19")))
+        admin = await _usuario(db_session, "admin", "Admin")
+        c = await _cenario(db_session, feriado=D("2031-03-19"))
+        for a in (await db_session.execute(select(Aula).where(
+                Aula.evento_id == c["ev"], Aula.status == "Agendada"))).scalars().all():
+            a.unidade_curricular_id = c["a"] if a.data.weekday() == 0 else c["b"]
+        await db_session.flush()
+        url = f"/api/v1/planejamento/deslocar/{c['ev']}"
+        p = (await client.post(f"{url}/previa", headers=_hdr(admin), json={"nova_data": "2031-03-17"})).json()
+        assert p["modo"] == "dia_semana"
+        r = await client.post(f"{url}/aplicar", headers=_hdr(admin),
+                              json={"nova_data": "2031-03-17", "assinatura": p["assinatura"]})
+        assert r.status_code == 200, r.text
+        assert all(D(d).weekday() == 0 for d in await _datas(db_session, c["ev"], c["a"]))
+        assert all(D(d).weekday() == 2 for d in await _datas(db_session, c["ev"], c["b"]))
+        assert "2031-03-19" not in await _datas(db_session, c["ev"], c["b"])
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(CalendarioAcademico).where(CalendarioAcademico.data == D("2031-03-19")))
+        await db_session.commit()

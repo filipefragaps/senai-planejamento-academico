@@ -3,10 +3,11 @@
 Regras:
 - Desloca por ENCONTROS (todas as aulas de uma mesma data andam juntas: divisão de turma, várias aulas no dia),
   pulando feriados/recessos:
-  · horário igual em todos os dias → em SEQUÊNCIA: o k-ésimo encontro vai para a k-ésima data letiva da turma
-    (nos dias da semana dela) a partir da nova data. Um feriado no meio não deixa buracos.
-  · horários diferentes por dia (ex.: noite na semana e manhã no sábado) → mantendo o DIA DA SEMANA: o k-ésimo
-    encontro de cada dia vai para a k-ésima data letiva livre daquele dia.
+  · padrão: mantendo o DIA DA SEMANA — o k-ésimo encontro de cada dia vai para a k-ésima data letiva livre
+    daquele dia (segunda com segunda, terça com terça), pois cada dia pode ter UC/professor/horário próprios.
+  · em SEQUÊNCIA só quando o dia não faz diferença: na maioria das semanas todos os dias têm a mesma UC, os mesmos
+    professores e o mesmo horário (ex.: FIC com a mesma UC de segunda a sexta). O k-ésimo encontro vai para a
+    k-ésima data letiva da turma a partir da nova data; um feriado no meio não deixa buracos.
 - Mantém professor, horário, ambiente, UC e ordem. A carga horária não muda.
 - Não mexe em aula Realizada, Cancelada, Substituída, Remarcada nem com diário lançado.
 - UC: a UC escolhida e as que começam depois dela (no mesmo evento) andam juntas. UCs que já estavam em
@@ -45,6 +46,22 @@ MARCA_SNAPSHOT = "deslocamento"
 
 class ErroDeslocamento(Exception):
     pass
+
+
+def _dias_intercambiaveis(aulas: list[Aula]) -> bool:
+    """True se o dia da semana não importa: na maioria (≥70%) das semanas com 2+ datas, todas as datas têm
+    exatamente as mesmas UC, professores e horários. Semanas de troca de UC são a minoria e não pesam."""
+    por_data: dict[date, set] = defaultdict(set)
+    for a in aulas:
+        por_data[a.data].add((a.unidade_curricular_id, a.professor_id, a.professor2_id, a.horario_inicio, a.horario_fim))
+    semanas: dict[tuple, list[frozenset]] = defaultdict(list)
+    for d, assin in por_data.items():
+        semanas[d.isocalendar()[:2]].append(frozenset(assin))
+    multi = [v for v in semanas.values() if len(v) >= 2]
+    if not multi:
+        return False
+    uniformes = sum(1 for v in multi if len(set(v)) == 1)
+    return uniformes / len(multi) >= 0.7
 
 
 def _br(d: date) -> str:
@@ -103,8 +120,8 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
     datas_antigas = sorted({a.data for a in mover})
     horizonte = nova_data + timedelta(days=365 * 3)
     mapa: dict[date, date] = {}
-    horarios = {(a.horario_inicio, a.horario_fim) for a in mover}
-    if len(horarios) == 1:
+    sequencia = _dias_intercambiaveis(mover)
+    if sequencia:
         # Em sequência: k-ésimo encontro → k-ésima data letiva livre da turma ≥ nova_data
         dias_turma = sorted({d.weekday() for d in datas_antigas})
         candidatas = [d for d in await get_datas_letivas(nova_data, horizonte, dias_turma, db) if d not in ocupadas]
@@ -254,6 +271,7 @@ async def _calcular(db: AsyncSession, evento_id: int, nova_data: date, uc_id: in
             "evento_id": evento_id, "uc_id": uc_id, "aula_id": aula_id, "nova_data": nova_data.isoformat(),
             "assinatura": assinatura,
             "aulas_deslocadas": len(mover),
+            "modo": "sequencia" if sequencia else "dia_semana",
             "inicio_antes": primeira_antiga.isoformat(), "inicio_depois": primeira_nova.isoformat(),
             "evento_inicio_antes": ev.data_inicio.isoformat() if ev.data_inicio else None,
             "evento_fim_antes": ev.data_fim.isoformat() if ev.data_fim else None,

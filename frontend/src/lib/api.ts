@@ -119,6 +119,7 @@ export type IndisponibilidadeSalva = { item: Indisponibilidade; aulas_impactadas
 
 export type PreviaDeslocamento = {
   evento_id: number; uc_id: number | null; nova_data: string; assinatura: string; aulas_deslocadas: number;
+  modo?: "sequencia" | "dia_semana";
   inicio_antes: string; inicio_depois: string;
   evento_inicio_antes: string | null; evento_fim_antes: string | null; evento_inicio_depois: string; evento_fim_depois: string;
   ucs: { uc_id: number | null; uc_nome: string; aulas: number; inicio_antes: string; fim_antes: string;

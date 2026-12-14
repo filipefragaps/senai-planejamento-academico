@@ -124,8 +124,8 @@ export function DeslocarPlanejamentoModal({
               )}
               {modo === "uc" && ucSel && <p className="text-[11px] text-gray-500">Hoje {ucSel.nome} começa em {br(ucSel.inicio)} ({diaSemana(ucSel.inicio)}).</p>}
               <p className="text-[11px] text-gray-500">
-                As aulas ocupam, em sequência, as próximas datas letivas da turma, pulando feriados e recessos (se a turma tem
-                horários diferentes por dia, cada aula fica no <b>mesmo dia da semana</b>). Professor, horário,
+                Cada aula fica no <b>mesmo dia da semana</b>, na próxima data letiva livre, pulando feriados e recessos. Se todos os
+                dias têm a mesma UC, professor e horário, as aulas ocupam as datas em sequência. Professor, horário,
                 ambiente e carga horária não mudam. Aulas realizadas, canceladas ou com diário ficam onde estão.
               </p>
             </div>
@@ -148,6 +148,13 @@ export function DeslocarPlanejamentoModal({
                     <p className="text-xs font-medium text-blue-700 flex items-center gap-1"><ArrowRight className="h-3 w-3" /> {br(previa.evento_inicio_depois)}–{br(previa.evento_fim_depois)}</p>
                   </div>
                 </div>
+
+                <p className={cn("rounded-lg border px-3 py-2 text-xs",
+                  previa.modo === "sequencia" ? "border-blue-200 bg-blue-50 text-blue-900" : "border-gray-200 bg-gray-50 text-gray-700")}>
+                  {previa.modo === "sequencia"
+                    ? <><b>Em sequência:</b> todos os dias têm a mesma UC, professor e horário, então as aulas ocupam as próximas datas letivas da turma, sem buraco depois de feriado.</>
+                    : <><b>Mantendo o dia da semana:</b> cada dia tem UC/professor/horário próprio, então aula de segunda continua na segunda, de terça na terça, e assim por diante.</>}
+                </p>
 
                 {previa.avisos.length > 0 && (
                   <ul className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 space-y-0.5">
