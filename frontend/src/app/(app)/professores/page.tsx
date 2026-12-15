@@ -6,13 +6,12 @@ import { useCoordenadores } from "@/lib/use-coordenadores";
 import { professoresApi, contratosApi, eventosApi, ofertasApi, contratoVirtualApi, planejamentoApi, type ContratoEventoRef } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { PageHeader } from "@/components/page-header";
-import { RegenciaBar } from "@/components/regencia-bar";
 import { ProfessorDrawer } from "@/components/professor-drawer";
 import { OrganogramaDocentes } from "@/components/organograma-docentes";
 import { toast } from "sonner";
 import {
   Plus, Search, X, Pencil, ChevronRight, Clock, BookOpen, User, Briefcase,
-  LayoutGrid, List, ChevronLeft, Zap, Loader2, FileSignature, Check, Ban, Network,
+  LayoutGrid, List, ChevronLeft, Zap, Loader2, FileSignature, Check, Ban, Network, SlidersHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -80,17 +79,6 @@ const CV_FORM_VAZIO = {
   ucs: [] as { uc_id: number; uc_nome: string }[],
   modalidade: "Habilitação Técnica", justificativa: "",
 };
-
-const FILTROS_TIPO = [
-  { key: "todos",              label: "Todos",             grupo: "base" },
-  { key: "quadro",             label: "Quadro",            grupo: "quadro" },
-  { key: "Mensalista",         label: "Mensalista",        grupo: "quadro" },
-  { key: "Horista",            label: "Horista",           grupo: "quadro" },
-  { key: "Inclusão em Folha",  label: "Inclusão em Folha", grupo: "quadro" },
-  { key: "extraquadro",        label: "Extraquadro",       grupo: "extra" },
-  { key: "PJ",                 label: "PJ",                grupo: "extra" },
-  { key: "RPA",                label: "RPA",               grupo: "extra" },
-] as const;
 
 // ── GradeProfessores ──────────────────────────────────────────────────────────
 
@@ -330,18 +318,6 @@ export default function ProfessoresPage() {
     queryFn: () => professoresApi.listar(),
   });
 
-  // Usa o mês atual como período — igual à aba de Regência
-  const hoje = new Date();
-  const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
-  const inicioMes = `${mesAtual}-01`;
-  const ultimoDia = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
-  const fimMes = `${mesAtual}-${String(ultimoDia).padStart(2, "0")}`;
-
-  const { data: regencias = [] } = useQuery({
-    queryKey: ["regencias", inicioMes, fimMes],
-    queryFn: () => professoresApi.regencias({ data_inicio: inicioMes, data_fim: fimMes }),
-  });
-
   const { data: detalhes, isLoading: loadingDetalhes } = useQuery({
     queryKey: ["professor-detalhes", selected?.id],
     queryFn: () => professoresApi.detalhes(selected!.id),
@@ -514,9 +490,6 @@ export default function ProfessoresPage() {
     salvarContratoMutation.mutate(contratoForm);
   }
 
-  const regMap: Record<number, any> = {};
-  regencias.forEach((r: any) => { regMap[r.professor_id] = r; });
-
   const areasDisponiveis = useMemo(() => {
     const set = new Set<string>();
     for (const p of professores as any[]) {
@@ -560,7 +533,7 @@ export default function ProfessoresPage() {
 
   return (
     <div className="space-y-0">
-      <PageHeader title="Professores" description="Gestão de professores, regência docente e grade semanal">
+      <PageHeader title="Professores" description="Cadastro de professores, grade semanal e organograma">
         <button onClick={() => setDrawer("new")} className="btn-primary flex items-center gap-2">
           <Plus className="h-4 w-4" /> Novo Professor
         </button>
@@ -600,70 +573,86 @@ export default function ProfessoresPage() {
       <div className={cn("flex-1 min-w-0 transition-all", selected ? "max-w-[52%]" : "")}>
         <div className="hidden">{/* PageHeader moved above */}</div>
 
-        <div className="relative mb-3">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-          <input
-            className="input pl-9 max-w-sm w-full"
-            placeholder="Buscar professor ou especialidade..."
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPagina(1); }}
-          />
-        </div>
-
-        {/* Filtro por tipo de vínculo */}
-        <div className="flex items-center gap-1 flex-wrap mb-4">
-          {FILTROS_TIPO.map(({ key, label, grupo }) => {
-            const ativo = filtroTipo === key;
-            return (
-              <button
-                key={key}
-                onClick={() => { setFiltroTipo(key); setPagina(1); }}
-                className={cn(
-                  "px-2.5 py-1 rounded-md text-xs font-medium transition-all border",
-                  ativo
-                    ? grupo === "extra"
-                      ? "bg-amber-500 text-white border-amber-500"
-                      : "bg-blue-600 text-white border-blue-600"
-                    : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50",
-                  key === "extraquadro" || key === "quadro" ? "font-semibold" : "",
-                  (key === "extraquadro" || key === "PJ" || key === "RPA") && filtroTipo !== key
-                    ? "border-amber-200 text-amber-700 bg-amber-50 hover:bg-amber-100"
-                    : "",
-                  (key === "quadro" || key === "Mensalista" || key === "Horista" || key === "Inclusão em Folha") && filtroTipo !== key
-                    ? "border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100"
-                    : "",
-                  key === "todos" && !ativo ? "border-gray-200 text-gray-600 bg-white hover:bg-gray-50" : "",
+        {(() => {
+          const lista = professores as any[];
+          const contar = (key: string) => lista.filter((p) =>
+            key === "quadro" ? TIPOS_QUADRO_PROF.has(p.tipo) : key === "extraquadro" ? !TIPOS_QUADRO_PROF.has(p.tipo) : p.tipo === key).length;
+          const nCoord = lista.filter((p) => p.coordenador).length;
+          const ativos = (search ? 1 : 0) + (filtroTipo !== "todos" ? 1 : 0) + (filtroArea ? 1 : 0) + (soCoordenadores ? 1 : 0);
+          const campo = "h-9 w-full rounded-lg border bg-white px-3 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-100";
+          const ativo = "border-blue-300 bg-blue-50 text-blue-800";
+          return (
+            <div className="card px-4 py-3 mb-4">
+              <div className="mb-2.5 flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-gray-400" />
+                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Filtros</span>
+                {ativos > 0 && (
+                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-700">{ativos} ativo{ativos > 1 ? "s" : ""}</span>
                 )}
-              >
-                {label}
-                {!ativo && key !== "todos" && (
-                  <span className="ml-1 text-[10px] font-normal opacity-60">
-                    {professores.filter((p: any) => {
-                      if (key === "quadro") return TIPOS_QUADRO_PROF.has(p.tipo);
-                      if (key === "extraquadro") return !TIPOS_QUADRO_PROF.has(p.tipo);
-                      return p.tipo === key;
-                    }).length}
-                  </span>
+                <span className="ml-auto text-xs text-gray-400">{filtered.length} de {lista.length} professor(es)</span>
+                {ativos > 0 && (
+                  <button
+                    onClick={() => { setSearch(""); setFiltroTipo("todos"); setFiltroArea(""); setSoCoordenadores(false); setPagina(1); }}
+                    className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700"
+                  >
+                    <X className="h-3.5 w-3.5" /> Limpar filtros
+                  </button>
                 )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Coordenadores de curso */}
-        <div className="flex items-center gap-1 mb-3">
-          <button
-            onClick={() => { setSoCoordenadores((v) => !v); setPagina(1); }}
-            className={cn("px-2.5 py-1 rounded-md text-xs font-medium transition-all border",
-              soCoordenadores ? "bg-amber-500 text-white border-amber-500" : "bg-white text-amber-700 border-amber-200 hover:bg-amber-50")}
-            title="Professores marcados como Coordenador de curso"
-          >
-            Só coordenadores
-            <span className="ml-1 text-[10px] font-normal opacity-70">
-              {(professores as any[]).filter((p: any) => p.coordenador).length}
-            </span>
-          </button>
-        </div>
+              </div>
+              <div className={cn("grid grid-cols-1 gap-3 sm:grid-cols-2", selected ? "2xl:grid-cols-4" : "xl:grid-cols-4")}>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-gray-500">Buscar</label>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                    <input
+                      className={cn(campo, "pl-9", search && ativo)}
+                      placeholder="Nome ou especialidade..."
+                      value={search}
+                      onChange={(e) => { setSearch(e.target.value); setPagina(1); }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-gray-500">Vínculo</label>
+                  <select value={filtroTipo} onChange={(e) => { setFiltroTipo(e.target.value); setPagina(1); }}
+                    className={cn(campo, filtroTipo !== "todos" && ativo)}>
+                    <option value="todos">Todos ({lista.length})</option>
+                    <optgroup label="Quadro">
+                      <option value="quadro">Todo o quadro ({contar("quadro")})</option>
+                      {["Mensalista", "Horista", "Inclusão em Folha"].map((t) => <option key={t} value={t}>{t} ({contar(t)})</option>)}
+                    </optgroup>
+                    <optgroup label="Extraquadro">
+                      <option value="extraquadro">Todo o extraquadro ({contar("extraquadro")})</option>
+                      {["PJ", "RPA"].map((t) => <option key={t} value={t}>{t} ({contar(t)})</option>)}
+                    </optgroup>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-gray-500">Área</label>
+                  <select value={filtroArea} onChange={(e) => { setFiltroArea(e.target.value); setPagina(1); }}
+                    disabled={areasDisponiveis.length === 0}
+                    className={cn(campo, filtroArea && ativo, "disabled:opacity-50")}>
+                    <option value="">{areasDisponiveis.length ? "Todas as áreas" : "Nenhuma cadastrada"}</option>
+                    {areasDisponiveis.map((a) => <option key={a} value={a}>{a} ({lista.filter((p) => p.area === a).length})</option>)}
+                    {lista.some((p) => !p.area) && <option value="__sem_area__">Sem área ({lista.filter((p) => !p.area).length})</option>}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-gray-500">Coordenação de curso</label>
+                  <div className="grid h-9 grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1">
+                    {[{ v: false, label: "Todos" }, { v: true, label: `Coordenadores (${nCoord})` }].map(({ v, label }) => (
+                      <button key={label} onClick={() => { setSoCoordenadores(v); setPagina(1); }}
+                        className={cn("rounded-md text-xs font-medium transition-all truncate px-1",
+                          soCoordenadores === v ? (v ? "bg-amber-500 text-white shadow-sm" : "bg-white text-gray-800 shadow-sm") : "text-gray-500 hover:text-gray-800")}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {soCoordenadores && coordenadoresSemCadastro.size > 0 && (
           <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -673,51 +662,11 @@ export default function ProfessoresPage() {
           </div>
         )}
 
-        {/* Filtro por área */}
-        {areasDisponiveis.length > 0 && (
-          <div className="flex items-center gap-1 flex-wrap mb-4">
-            <span className="text-xs text-gray-400 font-medium mr-1">Área:</span>
-            <button
-              onClick={() => { setFiltroArea(""); setPagina(1); }}
-              className={cn("px-2.5 py-1 rounded-md text-xs font-medium transition-all border",
-                filtroArea === "" ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}
-            >
-              Todas
-            </button>
-            {areasDisponiveis.map((area) => (
-              <button
-                key={area}
-                onClick={() => { setFiltroArea(area === filtroArea ? "" : area); setPagina(1); }}
-                className={cn("px-2.5 py-1 rounded-md text-xs font-medium transition-all border",
-                  filtroArea === area ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-indigo-700 border-indigo-200 bg-indigo-50 hover:bg-indigo-100")}
-              >
-                {area}
-                <span className="ml-1 text-[10px] font-normal opacity-60">
-                  {(professores as any[]).filter((p: any) => p.area === area).length}
-                </span>
-              </button>
-            ))}
-            {(professores as any[]).some((p: any) => !p.area) && (
-              <button
-                onClick={() => { setFiltroArea("__sem_area__"); setPagina(1); }}
-                className={cn("px-2.5 py-1 rounded-md text-xs font-medium transition-all border",
-                  filtroArea === "__sem_area__" ? "bg-gray-600 text-white border-gray-600" : "bg-white text-gray-500 border-gray-300 hover:bg-gray-50")}
-              >
-                Sem área
-                <span className="ml-1 text-[10px] font-normal opacity-60">
-                  {(professores as any[]).filter((p: any) => !p.area).length}
-                </span>
-              </button>
-            )}
-          </div>
-        )}
-
         {isLoading ? (
           <div className="text-center py-12 text-gray-400">Carregando...</div>
         ) : (
           <div className="space-y-2">
             {paginados.map((p: any) => {
-              const reg = regMap[p.id];
               const isSelected = selected?.id === p.id;
               return (
                 <div
@@ -765,11 +714,6 @@ export default function ProfessoresPage() {
                           <p className="text-[10px] text-gray-400 mt-0.5 truncate">
                             Esp.: {p.especialidades}
                           </p>
-                        )}
-                        {reg && (
-                          <div className="mt-2 max-w-xs">
-                            <RegenciaBar percentual={reg.percentual_regencia} meta={reg.meta_regencia} />
-                          </div>
                         )}
                       </div>
                       <div className="flex items-center gap-3 shrink-0 ml-3">
