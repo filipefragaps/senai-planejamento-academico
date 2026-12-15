@@ -1254,123 +1254,75 @@ async def numerar_aula(
 
 class VincularAulaRequest(BaseModel):
     evento_id: int
-    uc_id: Optional[int] = None
-    toda_uc: bool = False  # True = vincular todas as aulas desta UC no evento
+    uc_id: Optional[int] = None            # UC que as aulas recebem no evento alvo, se forem criadas lá
+    escopo: Optional[str] = None           # aula | uc | modulo | evento
+    a_partir: bool = False                 # só desta aula em diante
+    criar_faltantes: bool = False          # sem par na mesma data/horário: cria a aula no evento alvo
+    toda_uc: bool = False                  # legado: True = evento inteiro
 
 
-async def _vincular_par(aula_a: Aula, evento_id: int, uc_id: Optional[int], db: AsyncSession) -> dict:
-    """Vincula uma aula a outra do evento indicado (mesma data/horário). Cria parceira se não existir."""
-    if aula_a.evento_id == evento_id:
-        raise HTTPException(status_code=422, detail="Não é possível vincular uma aula ao próprio evento")
+class DesvincularRequest(BaseModel):
+    escopo: str = "aula"
+    a_partir: bool = False
+    apagar_ids: list[int] = []             # aulas criadas pelo vínculo a apagar (da prévia)
 
-    if aula_a.grupo_aula_id:
-        res_grp = await db.execute(select(Aula).where(Aula.grupo_aula_id == aula_a.grupo_aula_id))
-        if len(res_grp.scalars().all()) >= 3:
-            raise HTTPException(status_code=422, detail="Grupo já atingiu o máximo de 3 eventos")
 
-    res_b = await db.execute(
-        select(Aula).where(
-            Aula.evento_id == evento_id,
-            Aula.data == aula_a.data,
-            Aula.horario_inicio == aula_a.horario_inicio,
-        ).limit(1)
-    )
-    aula_b = res_b.scalar_one_or_none()
+async def _aula_ou_404(db: AsyncSession, aula_id: int) -> Aula:
+    aula = await db.get(Aula, aula_id)
+    if not aula:
+        raise HTTPException(status_code=404, detail="Aula não encontrada")
+    return aula
 
-    if aula_b is None:
-        res_ev = await db.execute(select(Evento).where(Evento.id == evento_id))
-        evento_b = res_ev.scalar_one_or_none()
-        if not evento_b:
-            raise HTTPException(status_code=404, detail="Evento alvo não encontrado")
-        h = aula_a.horario_inicio.hour if aula_a.horario_inicio else 8
-        turno_str = "Tarde" if 12 <= h < 18 else ("Noite" if h >= 18 else "Manhã")
-        aula_b = Aula(
-            evento_id=evento_id,
-            data=aula_a.data,
-            horario_inicio=aula_a.horario_inicio,
-            horario_fim=aula_a.horario_fim,
-            professor_id=aula_a.professor_id,
-            ambiente=aula_a.ambiente,
-            sala=aula_a.sala,
-            turno=turno_str,
-            unidade_curricular_id=uc_id,
-            tipo_contrato=aula_a.tipo_contrato,
-            status="Agendada",
-            tipo="Regular",
-            alterada_manualmente=True,
-        )
-        db.add(aula_b)
-        await db.flush()
-    else:
-        if aula_a.professor_id and not aula_b.professor_id:
-            aula_b.professor_id = aula_a.professor_id
-        if aula_a.ambiente and not aula_b.ambiente:
-            aula_b.ambiente = aula_a.ambiente
 
-    if aula_b.grupo_aula_id and aula_a.grupo_aula_id and aula_b.grupo_aula_id != aula_a.grupo_aula_id:
-        raise HTTPException(status_code=422, detail="As aulas já pertencem a grupos distintos")
+def _escopo(body: VincularAulaRequest) -> str:
+    return body.escopo or ("evento" if body.toda_uc else "aula")
 
-    grupo_id = aula_a.grupo_aula_id or aula_b.grupo_aula_id
-    if grupo_id is None:
-        novo_grupo = GrupoAula()
-        db.add(novo_grupo)
-        await db.flush()
-        grupo_id = novo_grupo.id
 
-    aula_a.grupo_aula_id = grupo_id
-    aula_b.grupo_aula_id = grupo_id
-    return {"grupo_id": grupo_id}
+@router.post("/aulas/{aula_id}/vincular/previa")
+async def vincular_aula_previa(aula_id: int, body: VincularAulaRequest, db: AsyncSession = Depends(get_db),
+                               _=Depends(get_current_user)):
+    """Prévia do vínculo: quantas aulas, quantas têm par no outro evento, quantas não têm."""
+    from app.services import vinculo as svc
+    try:
+        return await svc.previa_vincular(db, await _aula_ou_404(db, aula_id), body.evento_id, _escopo(body), body.a_partir)
+    except svc.ErroVinculo as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.post("/aulas/{aula_id}/vincular")
-async def vincular_aula(
-    aula_id: int,
-    body: VincularAulaRequest,
-    db: AsyncSession = Depends(get_db),
-    _=Depends(get_current_user),
-):
-    """Vincula esta aula (ou toda a UC) a outra do evento indicado. Cria aulas parceiras se não existirem."""
-    res = await db.execute(select(Aula).where(Aula.id == aula_id))
-    aula_a = res.scalar_one_or_none()
-    if not aula_a:
-        raise HTTPException(status_code=404, detail="Aula não encontrada")
+async def vincular_aula(aula_id: int, body: VincularAulaRequest, db: AsyncSession = Depends(get_db),
+                        _=Depends(get_current_user)):
+    """Vincula as aulas da abrangência escolhida às do outro evento na mesma data/horário."""
+    from app.services import vinculo as svc
+    try:
+        r = await svc.aplicar_vincular(db, await _aula_ou_404(db, aula_id), body.evento_id, _escopo(body),
+                                       body.a_partir, body.uc_id, body.criar_faltantes)
+    except svc.ErroVinculo as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return {"ok": True, **r}
 
-    if body.toda_uc:
-        # Vincula TODAS as aulas do evento (todas as UCs, todas as datas)
-        res_todas = await db.execute(
-            select(Aula)
-            .where(Aula.evento_id == aula_a.evento_id)
-            .order_by(Aula.data, Aula.horario_inicio, Aula.id)
-        )
-        aulas_todas = res_todas.scalars().all()
-        vinculadas = 0
-        for a in aulas_todas:
-            try:
-                await _vincular_par(a, body.evento_id, body.uc_id, db)
-                vinculadas += 1
-            except HTTPException:
-                pass  # ignora aulas já no limite de grupo ou em grupos distintos
-        await db.commit()
-        return {"ok": True, "vinculadas": vinculadas, "total": len(aulas_todas)}
 
-    # Vincula apenas a aula atual
-    await _vincular_par(aula_a, body.evento_id, body.uc_id, db)
-    await db.commit()
+@router.post("/aulas/{aula_id}/desvincular/previa")
+async def desvincular_previa(aula_id: int, body: DesvincularRequest, db: AsyncSession = Depends(get_db),
+                             _=Depends(get_current_user)):
+    """Prévia do desvínculo: aulas desvinculadas e aulas que o vínculo criou nos outros eventos."""
+    from app.services import vinculo as svc
+    try:
+        return await svc.previa_desvincular(db, await _aula_ou_404(db, aula_id), body.escopo, body.a_partir)
+    except svc.ErroVinculo as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
-    last_grupo = aula_a.grupo_aula_id
-    res_membros = await db.execute(select(Aula).where(Aula.grupo_aula_id == last_grupo))
-    membros = res_membros.scalars().all()
-    evento_ids = list({m.evento_id for m in membros})
-    res_evs = await db.execute(select(Evento).where(Evento.id.in_(evento_ids)))
-    ev_map = {e.id: (e.nome_turma or e.disciplina or str(e.id)) for e in res_evs.scalars().all()}
 
-    return {
-        "grupo_id": last_grupo,
-        "membros": [
-            {"aula_id": m.id, "evento_id": m.evento_id, "nome_evento": ev_map.get(m.evento_id)}
-            for m in membros
-        ],
-    }
+@router.post("/aulas/{aula_id}/desvincular")
+async def desvincular_em_lote(aula_id: int, body: DesvincularRequest, db: AsyncSession = Depends(get_db),
+                              _=Depends(get_current_user)):
+    """Desvincula a abrangência escolhida; apaga só as aulas criadas pelo vínculo que vierem em apagar_ids."""
+    from app.services import vinculo as svc
+    try:
+        r = await svc.aplicar_desvincular(db, await _aula_ou_404(db, aula_id), body.escopo, body.a_partir, body.apagar_ids)
+    except svc.ErroVinculo as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return {"ok": True, **r}
 
 
 @router.delete("/aulas/{aula_id}/vincular", status_code=204)

@@ -7,6 +7,36 @@ import { Hash } from "lucide-react";
 import { toast } from "sonner";
 import { X, Save, Loader2, Lock, RefreshCw, UserCheck, Calendar, CalendarClock, ChevronDown, ChevronRight, BookOpen, Link2, Unlink } from "lucide-react";
 import type { AulaRow } from "@/components/cronograma-table";
+import type { EscopoVinculo, PreviaDesvinculo, PreviaVinculo, VincularBody } from "@/lib/api";
+
+const br = (iso?: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
+const ESCOPOS: { v: EscopoVinculo; label: string }[] = [
+  { v: "aula", label: "Esta aula" }, { v: "uc", label: "Esta UC" }, { v: "modulo", label: "Este módulo" }, { v: "evento", label: "Evento inteiro" },
+];
+
+function EscopoPicker({ valor, onChange, aPartir, onAPartir, data }: {
+  valor: EscopoVinculo; onChange: (v: EscopoVinculo) => void; aPartir: boolean; onAPartir: (v: boolean) => void; data?: string | null;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-[10px] text-gray-400 uppercase tracking-wide font-semibold">Abrangência</p>
+      <div className="grid grid-cols-4 gap-1">
+        {ESCOPOS.map((e) => (
+          <button key={e.v} type="button" onClick={() => onChange(e.v)}
+            className={`rounded border px-1 py-1 text-[11px] font-medium ${valor === e.v ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"}`}>
+            {e.label}
+          </button>
+        ))}
+      </div>
+      {valor !== "aula" && (
+        <label className="flex items-center gap-1.5 text-xs text-gray-600">
+          <input type="checkbox" checked={aPartir} onChange={(e) => onAPartir(e.target.checked)} />
+          Só a partir desta aula{data ? ` (${br(data)})` : ""} — o que vem antes não é alterado
+        </label>
+      )}
+    </div>
+  );
+}
 
 const STATUS_OPTIONS = ["Agendada", "Realizada", "Cancelada", "Substituída", "Remarcada"];
 
@@ -235,37 +265,69 @@ export function AulaEditDrawer({ aula, eventoId, onClose, onSaved, onDeslocarAPa
     enabled: !!eventoVincularId,
   });
 
-  const vincularMutation = useMutation<any, any, boolean>({
-    mutationFn: (toda_uc: boolean) => {
+  // Abrangência do vínculo / desvínculo
+  const [escopoV, setEscopoV] = useState<EscopoVinculo>("uc");
+  const [aPartirV, setAPartirV] = useState(false);
+  const [criarV, setCriarV] = useState(false);
+  const [previaV, setPreviaV] = useState<PreviaVinculo | null>(null);
+  const [desvAberto, setDesvAberto] = useState(false);
+  const [escopoD, setEscopoD] = useState<EscopoVinculo>("evento");
+  const [aPartirD, setAPartirD] = useState(false);
+  const [previaD, setPreviaD] = useState<PreviaDesvinculo | null>(null);
+  const [apagarSel, setApagarSel] = useState<Set<number>>(new Set());
+  useEffect(() => { setPreviaV(null); }, [escopoV, aPartirV, criarV, eventoVincularId, ucVincularId]);
+  useEffect(() => { setPreviaD(null); }, [escopoD, aPartirD]);
+  useEffect(() => { setDesvAberto(false); setPreviaV(null); setPreviaD(null); }, [aula?.id]);
+
+  const corpoVinculo = (): VincularBody => ({
+    evento_id: Number(eventoVincularId),
+    uc_id: ucVincularId ? Number(ucVincularId) : null,
+    escopo: escopoV, a_partir: escopoV !== "aula" && aPartirV, criar_faltantes: criarV,
+  });
+  const previaVincularMutation = useMutation({
+    mutationFn: () => {
       if (!aula || !eventoVincularId) throw new Error("Selecione um evento");
-      return planejamentoApi.vincularAula(aula.id, {
-        evento_id: Number(eventoVincularId),
-        uc_id: ucVincularId ? Number(ucVincularId) : null,
-        toda_uc,
-      });
+      return planejamentoApi.vincularPrevia(aula.id, corpoVinculo());
     },
-    onSuccess: (data: any, toda_uc: boolean) => {
-      if (toda_uc) {
-        toast.success(`${data.vinculadas ?? "?"} aulas da UC vinculadas com sucesso.`);
-      } else {
-        toast.success("Eventos vinculados com sucesso.");
-      }
+    onSuccess: setPreviaV,
+    onError: (err: any) => toast.error(extractErrorMsg(err, "Erro na prévia")),
+  });
+  const vincularMutation = useMutation({
+    mutationFn: () => {
+      if (!aula || !eventoVincularId) throw new Error("Selecione um evento");
+      return planejamentoApi.vincularAula(aula.id, corpoVinculo());
+    },
+    onSuccess: (r) => {
+      toast.success(`${r.vinculadas} aula(s) vinculada(s)` + (r.criadas ? `, ${r.criadas} criada(s) no outro evento` : "")
+        + (r.ignoradas ? ` · ${r.ignoradas} sem par ficaram de fora` : "") + ".");
       qc.invalidateQueries({ queryKey: ["cronograma"] });
       setEventoVincularId("");
       setUcVincularId("");
+      setPreviaV(null);
       onSaved?.();
     },
     onError: (err: any) => toast.error(extractErrorMsg(err, "Erro ao vincular")),
   });
 
+  const corpoDesv = () => ({ escopo: escopoD, a_partir: escopoD !== "aula" && aPartirD });
+  const previaDesvMutation = useMutation({
+    mutationFn: () => {
+      if (!aula) throw new Error("Sem aula");
+      return planejamentoApi.desvincularPrevia(aula.id, corpoDesv());
+    },
+    onSuccess: (p) => { setPreviaD(p); setApagarSel(new Set(p.criadas.filter((c) => c.marcada).map((c) => c.aula_id))); },
+    onError: (err: any) => toast.error(extractErrorMsg(err, "Erro na prévia")),
+  });
   const desvincularMutation = useMutation({
     mutationFn: () => {
       if (!aula) throw new Error("Sem aula");
-      return planejamentoApi.desvincularAula(aula.id);
+      return planejamentoApi.desvincularLote(aula.id, { ...corpoDesv(), apagar_ids: Array.from(apagarSel) });
     },
-    onSuccess: () => {
-      toast.success("Vínculo removido.");
+    onSuccess: (r) => {
+      toast.success(`${r.desvinculadas} aula(s) desvinculada(s)` + (r.apagadas ? `, ${r.apagadas} aula(s) criada(s) pelo vínculo apagada(s)` : "") + ".");
       qc.invalidateQueries({ queryKey: ["cronograma"] });
+      setDesvAberto(false);
+      setPreviaD(null);
       onSaved?.();
     },
     onError: (err: any) => toast.error(extractErrorMsg(err, "Erro ao desvincular")),
@@ -770,24 +832,56 @@ export function AulaEditDrawer({ aula, eventoId, onClose, onSaved, onDeslocarAPa
             {secaoVincular && (
               <div className="p-3 space-y-3 border-t">
                 <p className="text-xs text-gray-500">
-                  Vincule esta aula a outro evento que acontece na mesma data e horário. Professor e sala serão sincronizados automaticamente.
+                  Vincule a outro evento que tem aula na mesma data e horário (turmas juntas). Escolha a abrangência: esta aula, a UC, o módulo ou o evento inteiro, e se é só desta aula em diante.
                 </p>
 
                 {(aula as any).grupo_aula_id && (
-                  <div className="flex items-center justify-between rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2">
-                    <span className="text-xs text-indigo-700 font-medium flex items-center gap-1.5">
-                      <Link2 className="h-3.5 w-3.5" />
-                      Esta aula já está vinculada (grupo #{(aula as any).grupo_aula_id})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => desvincularMutation.mutate()}
-                      disabled={desvincularMutation.isPending}
-                      className="flex items-center gap-1 text-xs text-red-600 hover:text-red-800 font-medium"
-                    >
-                      {desvincularMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
-                      Desvincular
-                    </button>
+                  <div className="rounded-lg bg-indigo-50 border border-indigo-200 px-3 py-2 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-indigo-700 font-medium flex items-center gap-1.5">
+                        <Link2 className="h-3.5 w-3.5" />
+                        Esta aula já está vinculada (grupo #{(aula as any).grupo_aula_id})
+                      </span>
+                      <button type="button" onClick={() => setDesvAberto((v) => !v)}
+                        className="flex items-center gap-1 text-xs text-red-600 hover:text-red-800 font-medium">
+                        <Unlink className="h-3 w-3" /> Desvincular…
+                      </button>
+                    </div>
+                    {desvAberto && (
+                      <div className="space-y-2 border-t border-indigo-200 pt-2">
+                        <EscopoPicker valor={escopoD} onChange={setEscopoD} aPartir={aPartirD} onAPartir={setAPartirD} data={aula.data} />
+                        <button type="button" onClick={() => previaDesvMutation.mutate()} disabled={previaDesvMutation.isPending}
+                          className="btn-secondary w-full text-xs py-1.5 flex items-center justify-center gap-1.5">
+                          {previaDesvMutation.isPending && <Loader2 className="h-3 w-3 animate-spin" />} Ver prévia
+                        </button>
+                        {previaD && (
+                          <div className="space-y-2 text-xs text-gray-700">
+                            <p>Desvincula <b>{previaD.aulas}</b> aula(s) ({previaD.abrangencia}), de {br(previaD.periodo[0])} a {br(previaD.periodo[1])}
+                              {previaD.eventos_parceiros.length > 0 && <> · com {previaD.eventos_parceiros.join(", ")}</>}.</p>
+                            {previaD.criadas.length > 0 && (
+                              <div className="rounded border border-amber-200 bg-amber-50 p-2 space-y-1">
+                                <p className="font-medium text-amber-900">Aulas criadas pelo vínculo no outro evento. Marque as que devem ser apagadas:</p>
+                                <div className="max-h-40 overflow-y-auto space-y-0.5">
+                                  {previaD.criadas.map((c) => (
+                                    <label key={c.aula_id} className="flex items-center gap-1.5 text-[11px]">
+                                      <input type="checkbox" checked={apagarSel.has(c.aula_id)}
+                                        onChange={(e) => setApagarSel((prev) => { const n = new Set(prev); e.target.checked ? n.add(c.aula_id) : n.delete(c.aula_id); return n; })} />
+                                      <span className="tabular-nums">{br(c.data)} {c.horario}</span> · {c.evento}{c.uc ? ` · ${c.uc}` : ""}
+                                      {!c.marcada && <span className="text-amber-700">(provável — confira)</span>}
+                                    </label>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            <button type="button" onClick={() => desvincularMutation.mutate()} disabled={desvincularMutation.isPending}
+                              className="w-full rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 flex items-center justify-center gap-1.5">
+                              {desvincularMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
+                              Desvincular {previaD.aulas} aula(s){apagarSel.size ? ` e apagar ${apagarSel.size}` : ""}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -855,13 +949,13 @@ export function AulaEditDrawer({ aula, eventoId, onClose, onSaved, onDeslocarAPa
 
                 {eventoVincularId && (
                   <div>
-                    <p className="text-[10px] text-gray-400 mb-1 uppercase tracking-wide font-semibold">UC no evento alvo <span className="font-normal normal-case text-gray-400">(coordenador define)</span></p>
+                    <p className="text-[10px] text-gray-400 mb-1 uppercase tracking-wide font-semibold">UC das aulas criadas no outro evento <span className="font-normal normal-case text-gray-400">(só se forem criadas)</span></p>
                     <select
                       className="input w-full text-sm"
                       value={ucVincularId}
                       onChange={(e) => setUcVincularId(e.target.value)}
                     >
-                      <option value="">Todas as UCs (sem UC específica)</option>
+                      <option value="">Sem UC</option>
                       {(ucsEventoAlvo as any[]).map((u: any) => (
                         <option key={u.id} value={u.id}>
                           {u.nome} {u.carga_horaria ? `(${u.carga_horaria}h)` : ""}
@@ -871,28 +965,40 @@ export function AulaEditDrawer({ aula, eventoId, onClose, onSaved, onDeslocarAPa
                   </div>
                 )}
 
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => vincularMutation.mutate(false)}
-                    disabled={vincularMutation.isPending || !eventoVincularId}
-                    className="flex-1 btn-primary flex items-center justify-center gap-1.5 py-1.5 text-sm"
-                    title="Vincula apenas a aula deste dia"
-                  >
-                    {vincularMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-                    Este dia
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => vincularMutation.mutate(true)}
-                    disabled={vincularMutation.isPending || !eventoVincularId}
-                    className="flex-1 btn-primary flex items-center justify-center gap-1.5 py-1.5 text-sm"
-                    title="Vincula todas as aulas de todas as UCs do evento (todas as datas)"
-                  >
-                    {vincularMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-                    Todo o evento
-                  </button>
-                </div>
+                {eventoVincularId && (
+                  <div className="space-y-2">
+                    <EscopoPicker valor={escopoV} onChange={setEscopoV} aPartir={aPartirV} onAPartir={setAPartirV} data={aula.data} />
+                    <label className="flex items-start gap-1.5 text-xs text-gray-600">
+                      <input type="checkbox" className="mt-0.5" checked={criarV} onChange={(e) => setCriarV(e.target.checked)} />
+                      <span>Criar a aula no outro evento quando ele não tiver aula na mesma data e horário</span>
+                    </label>
+                    <button type="button" onClick={() => previaVincularMutation.mutate()} disabled={previaVincularMutation.isPending}
+                      className="btn-secondary w-full text-sm py-1.5 flex items-center justify-center gap-1.5">
+                      {previaVincularMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Ver prévia
+                    </button>
+                  </div>
+                )}
+
+                {previaV && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-2.5 space-y-1.5 text-xs text-gray-700">
+                    <p>Vincular <b>{previaV.abrangencia}</b> com <b>{previaV.evento_alvo}</b>: {previaV.total} aula(s), de {br(previaV.periodo[0])} a {br(previaV.periodo[1])}.</p>
+                    <ul className="space-y-0.5">
+                      <li>• <b>{previaV.com_par}</b> com aula no outro evento na mesma data e horário</li>
+                      {previaV.sem_par > 0 && <li className="text-amber-800">• <b>{previaV.sem_par}</b> sem par: {criarV ? "serão criadas no outro evento" : "ficam de fora (marque \"Criar a aula\" para incluí-las)"}</li>}
+                      {previaV.ja_vinculadas > 0 && <li>• {previaV.ja_vinculadas} já vinculada(s)</li>}
+                      {previaV.conflitos > 0 && <li className="text-red-700">• {previaV.conflitos} em outro grupo de vínculo ou grupo cheio: ficam de fora</li>}
+                    </ul>
+                    {previaV.sem_par > 0 && (
+                      <p className="text-[11px] text-gray-500">Sem par: {previaV.sem_par_datas.slice(0, 12).map((d) => br(d.data)).join(", ")}{previaV.sem_par > 12 ? "…" : ""}</p>
+                    )}
+                    <button type="button" onClick={() => vincularMutation.mutate()}
+                      disabled={vincularMutation.isPending || (previaV.com_par === 0 && (!criarV || previaV.sem_par === 0))}
+                      className="btn-primary w-full flex items-center justify-center gap-1.5 py-1.5 text-sm disabled:opacity-50">
+                      {vincularMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+                      Vincular {previaV.com_par + (criarV ? previaV.sem_par : 0)} aula(s)
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

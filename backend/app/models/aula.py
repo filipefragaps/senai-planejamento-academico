@@ -36,6 +36,7 @@ class Aula(Base):
     dados_anteriores: Mapped[dict | None] = mapped_column(JSON)  # snapshot before manual change
     professor2_id: Mapped[int | None] = mapped_column(ForeignKey("professores.id", ondelete="SET NULL"), nullable=True)  # segundo professor (divisão de turma)
     grupo_aula_id: Mapped[int | None] = mapped_column(ForeignKey("grupo_aula.id", ondelete="SET NULL"), nullable=True, index=True)
+    criada_por_vinculo: Mapped[bool] = mapped_column(default=False, server_default="false")  # criada no evento parceiro ao vincular
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

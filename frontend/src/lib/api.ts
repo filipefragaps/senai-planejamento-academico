@@ -117,6 +117,17 @@ export type AulaImpactada = { aula_id: number; evento_id: number; turma: string;
 export type IndisponibilidadesResp = { itens: Indisponibilidade[]; tipos: string[]; tipos_nao_abatem: string[]; pode_editar: boolean };
 export type IndisponibilidadeSalva = { item: Indisponibilidade; aulas_impactadas: AulaImpactada[] };
 
+export type EscopoVinculo = "aula" | "uc" | "modulo" | "evento";
+export type VincularBody = { evento_id: number; uc_id?: number | null; escopo?: EscopoVinculo; a_partir?: boolean; criar_faltantes?: boolean; toda_uc?: boolean };
+export type PreviaVinculo = {
+  abrangencia: string; evento_alvo: string; total: number; com_par: number; sem_par: number; ja_vinculadas: number;
+  conflitos: number; periodo: [string, string]; sem_par_datas: { data: string; horario: string }[];
+  conflito_datas: { data: string; horario: string }[];
+};
+export type PreviaDesvinculo = {
+  abrangencia: string; aulas: number; periodo: [string, string]; eventos_parceiros: string[];
+  criadas: { aula_id: number; evento: string; data: string; horario: string; uc: string | null; marcada: boolean }[];
+};
 export type PreviaDeslocamento = {
   evento_id: number; uc_id: number | null; nova_data: string; assinatura: string; aulas_deslocadas: number;
   modo?: "sequencia" | "dia_semana";
@@ -304,8 +315,14 @@ export const planejamentoApi = {
     api.delete(`/planejamento/aula/${aulaId}`),
   numerarAula: (aulaId: number, numero: number) =>
     api.post(`/planejamento/aulas/${aulaId}/numerar`, null, { params: { numero } }).then((r) => r.data),
-  vincularAula: (aulaId: number, body: { evento_id: number; uc_id?: number | null; toda_uc?: boolean }) =>
-    api.post(`/planejamento/aulas/${aulaId}/vincular`, body).then((r) => r.data),
+  vincularAula: (aulaId: number, body: VincularBody) =>
+    api.post(`/planejamento/aulas/${aulaId}/vincular`, body).then((r) => r.data as { vinculadas: number; criadas: number; ignoradas: number }),
+  vincularPrevia: (aulaId: number, body: VincularBody) =>
+    api.post(`/planejamento/aulas/${aulaId}/vincular/previa`, body).then((r) => r.data as PreviaVinculo),
+  desvincularPrevia: (aulaId: number, body: { escopo: EscopoVinculo; a_partir: boolean }) =>
+    api.post(`/planejamento/aulas/${aulaId}/desvincular/previa`, body).then((r) => r.data as PreviaDesvinculo),
+  desvincularLote: (aulaId: number, body: { escopo: EscopoVinculo; a_partir: boolean; apagar_ids: number[] }) =>
+    api.post(`/planejamento/aulas/${aulaId}/desvincular`, body).then((r) => r.data as { desvinculadas: number; apagadas: number }),
   desvincularAula: (aulaId: number) =>
     api.delete(`/planejamento/aulas/${aulaId}/vincular`),
   corrigirCursoEvento: (eventoId: number, cursoId: number) =>
