@@ -29,6 +29,15 @@ LIMITE_ITENS = 8
 _DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
 
+TIPOS_SO_QUADRO = {"Mensalista", "Horista"}
+
+
+def _norm_nome(t: str | None) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode()
+    return " ".join(t.upper().split())
+
+
 def _br(d: date) -> str:
     return d.strftime("%d/%m")
 
@@ -85,8 +94,20 @@ async def montar_resumo(
         return p.nome if p else "—"
 
     # ── Regência (mesmas regras da página de Regência) ───────────────────────
+    # Coordenações do Superior: só docentes do quadro (Mensalista/Horista), sem Inclusão em Folha
+    # e sem coordenadores de curso.
+    coord_superior = {c.id for c in coords if _norm_nome(c.nome).startswith("SUPERIOR")}
+
+    def conta(r: dict) -> bool:
+        if r["tipo"] not in TIPOS_QUADRO or r["professor_id"] in excluidos:
+            return False
+        p = profs.get(r["professor_id"])
+        if p and p.coordenacao_id in coord_superior:
+            return r["tipo"] in TIPOS_SO_QUADRO and not p.coordenador
+        return True
+
     def quadro(rows: list[dict]) -> list[dict]:
-        return [r for r in rows if r["tipo"] in TIPOS_QUADRO and r["professor_id"] not in excluidos]
+        return [r for r in rows if conta(r)]
 
     reg_atual = quadro(await calcular_regencia_todos(db, ini, fim))
     reg_ant = quadro(await calcular_regencia_todos(db, ini_ant, fim_ant))
