@@ -20,16 +20,11 @@ from app.models.professor import Professor
 from app.services import indisponibilidade as indisp
 from app.services.regencia import calcular_regencia_todos
 
-# Mesmo conjunto do filtro padrão "Quadro" da página de Regência
-TIPOS_QUADRO = {"Mensalista", "Horista", "Inclusão em Folha"}
 STATUS_FORA = {"Cancelada", "Substituída", "Remarcada"}
 EVENTO_VIVO = ("Planejado", "Ativo")
 JANELA_DIAS = 14
 LIMITE_ITENS = 8
 _DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
-
-
-TIPOS_SO_QUADRO = {"Mensalista", "Horista"}
 
 
 def _norm_nome(t: str | None) -> str:
@@ -94,17 +89,18 @@ async def montar_resumo(
         return p.nome if p else "—"
 
     # ── Regência (mesmas regras da página de Regência) ───────────────────────
-    # Coordenações do Superior: só docentes do quadro (Mensalista/Horista), sem Inclusão em Folha
-    # e sem coordenadores de curso.
-    coord_superior = {c.id for c in coords if _norm_nome(c.nome).startswith("SUPERIOR")}
+    # Dashboard: só docentes do quadro (Mensalista/Horista) e ativos, sem Inclusão em Folha,
+    # PJ, RPA e sem coordenadores de curso — em todas as coordenações.
+    # Responsáveis das coordenações (organograma) também são coordenadores.
+    responsaveis = {c.responsavel_id for c in coords if c.responsavel_id}
 
     def conta(r: dict) -> bool:
-        if r["tipo"] not in TIPOS_QUADRO or r["professor_id"] in excluidos:
+        if r["professor_id"] in excluidos:
             return False
         p = profs.get(r["professor_id"])
-        if p and p.coordenacao_id in coord_superior:
-            return r["tipo"] in TIPOS_SO_QUADRO and not p.coordenador
-        return True
+        if not p or not p.ativo or p.coordenador or p.id in responsaveis:
+            return False
+        return _norm_nome(p.tipo) in {"MENSALISTA", "HORISTA"}
 
     def quadro(rows: list[dict]) -> list[dict]:
         return [r for r in rows if conta(r)]

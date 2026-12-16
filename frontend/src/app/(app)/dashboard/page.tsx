@@ -578,7 +578,7 @@ function PainelRegenciaCoord({ dados, onCoord }: {
   const linhas = dados.filter(d => d.n > 0 && d.media != null).sort((a, b) => (b.media ?? 0) - (a.media ?? 0));
   const escala = Math.max(100, ...linhas.map(l => l.media ?? 0));
   return (
-    <Painel titulo="Regência por coordenação" sub={`Média do quadro no período · linha tracejada = meta ${META_REGENCIA}%`}>
+    <Painel titulo="Regência por coordenação" sub={`Só quadro (Mensalista e Horista), sem coordenadores · linha tracejada = meta ${META_REGENCIA}%`}>
       {linhas.length === 0 ? (
         <p className="py-8 text-center text-xs text-gray-400">
           Nenhuma coordenação com docentes vinculados. Monte o organograma em Professores → Organograma.
@@ -634,7 +634,7 @@ function PainelFaixa({ reg, onProf }: { reg: DashboardResumo["regencia"]; onProf
     </div>
   );
   return (
-    <Painel titulo="Docentes fora da faixa" sub="Clique para ver o calendário de aulas"
+    <Painel titulo="Docentes fora da faixa" sub="Quadro (Mensalista e Horista), sem coordenadores · clique para ver o calendário"
       acao={<Link href="/regencia" className="text-xs font-medium text-blue-600 hover:underline">Regência</Link>}>
       <div className="mb-4 flex h-2 overflow-hidden rounded-full bg-gray-100">
         {([["Critico", "bg-red-500"], ["Alerta", "bg-amber-400"], ["OK", "bg-green-500"], ["Sobrecarga", "bg-purple-500"]] as const).map(([k, cor]) => {
