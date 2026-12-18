@@ -1122,3 +1122,46 @@ async def excluir_indisponibilidade(
     nr.registrar(db, user, "afastamento", a.id, None, "exclusao", f"{a.tipo} {a.data_inicio}")
     await db.delete(a)
     await db.commit()
+
+
+@router.delete("/{professor_id}/indisponibilidades/{ind_id}/dia/{dia}")
+async def remover_dia_indisponibilidade(
+    professor_id: int, ind_id: int, dia: date,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+):
+    """Tira um único dia de um período: no início ou no fim encurta; no meio divide em dois;
+    se o período tinha só esse dia, exclui o registro."""
+    from datetime import timedelta as _td
+    from app.models.nao_regencia import NrAfastamento
+    from app.services import nao_regencia as nr
+    if not nr.eh_gestao(user):
+        raise HTTPException(403, "Somente a gestão pode alterar indisponibilidades")
+    a = await db.get(NrAfastamento, ind_id)
+    if not a or a.professor_id != professor_id:
+        raise HTTPException(404, "Indisponibilidade não encontrada")
+    if not (a.data_inicio <= dia <= a.data_fim):
+        raise HTTPException(400, "Esse dia não faz parte da indisponibilidade")
+    desc = f"{a.tipo}: removido o dia {dia.strftime('%d/%m/%Y')}"
+    if a.data_inicio == a.data_fim:
+        nr.registrar(db, user, "afastamento", a.id, None, "exclusao", desc)
+        await db.delete(a)
+        await db.commit()
+        return {"resultado": "excluido", "itens": []}
+    if dia == a.data_inicio:
+        a.data_inicio = dia + _td(days=1)
+        novos = [a]
+    elif dia == a.data_fim:
+        a.data_fim = dia - _td(days=1)
+        novos = [a]
+    else:
+        b = NrAfastamento(professor_id=a.professor_id, tipo=a.tipo, data_inicio=dia + _td(days=1),
+                          data_fim=a.data_fim, horario_inicio=a.horario_inicio,
+                          horario_fim=a.horario_fim, observacao=a.observacao)
+        a.data_fim = dia - _td(days=1)
+        db.add(b)
+        novos = [a, b]
+    await db.flush()
+    nr.registrar(db, user, "afastamento", a.id, None, "edicao", desc)
+    itens = [_ind_dict(x) for x in novos]
+    await db.commit()
+    return {"resultado": "dividido" if len(novos) > 1 else "encurtado", "itens": itens}

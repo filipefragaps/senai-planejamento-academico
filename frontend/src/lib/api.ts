@@ -177,6 +177,9 @@ export const professoresApi = {
     api.put(`/professores/${id}/indisponibilidades/${indId}`, data).then((r) => r.data as IndisponibilidadeSalva),
   excluirIndisponibilidade: (id: number, indId: number) =>
     api.delete(`/professores/${id}/indisponibilidades/${indId}`),
+  removerDiaIndisponibilidade: (id: number, indId: number, dia: string) =>
+    api.delete(`/professores/${id}/indisponibilidades/${indId}/dia/${dia}`)
+      .then((r) => r.data as { resultado: "excluido" | "encurtado" | "dividido" }),
   aulasDaIndisponibilidade: (id: number, indId: number) =>
     api.get(`/professores/${id}/indisponibilidades/${indId}/aulas`).then((r) => r.data as AulaImpactada[]),
   removerDisponibilidade: (id: number, dispId: number) =>

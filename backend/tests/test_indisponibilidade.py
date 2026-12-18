@@ -115,3 +115,26 @@ async def test_planejamento_nao_sugere_professor_indisponivel(client, db_session
     })
     a2 = next(a for a in r.json()["eventos"][0]["alocacoes"] if a["uc_id"] == u2.id)
     assert a2["professor_id"] == x.id and a2["alerta"].startswith("⚠ Prof. PROF X LOTE indisponível")
+
+
+async def test_remover_um_dia_da_indisponibilidade(client, db_session):
+    admin = await _usuario(db_session, "admin", "Admin2")
+    _curso, _ucs, (x, _y), _evs = await _cenario(db_session)
+    url = f"/api/v1/professores/{x.id}/indisponibilidades"
+    iid = (await client.post(url, headers=_hdr(admin), json={
+        "tipo": "Férias", "data_inicio": "2027-05-03", "data_fim": "2027-05-07"})).json()["item"]["id"]
+
+    def periodos(lista):
+        return sorted((i["data_inicio"], i["data_fim"]) for i in lista["itens"])
+
+    r = await client.delete(f"{url}/{iid}/dia/2027-05-05", headers=_hdr(admin))  # meio: divide
+    assert r.status_code == 200, r.text
+    assert r.json()["resultado"] == "dividido"
+    assert periodos((await client.get(url, headers=_hdr(admin))).json()) == [
+        ("2027-05-03", "2027-05-04"), ("2027-05-06", "2027-05-07")]
+    r = await client.delete(f"{url}/{iid}/dia/2027-05-03", headers=_hdr(admin))  # início: encurta
+    assert r.json()["resultado"] == "encurtado"
+    r = await client.delete(f"{url}/{iid}/dia/2027-05-04", headers=_hdr(admin))  # último dia: exclui
+    assert r.json()["resultado"] == "excluido"
+    assert periodos((await client.get(url, headers=_hdr(admin))).json()) == [("2027-05-06", "2027-05-07")]
+    assert (await client.delete(f"{url}/{iid}/dia/2027-05-06", headers=_hdr(admin))).status_code == 404

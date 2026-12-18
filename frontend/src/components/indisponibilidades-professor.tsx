@@ -44,6 +44,7 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
   const [selInicio, setSelInicio] = useState<string | null>(null); // 1º clique no calendário
   const [impacto, setImpacto] = useState<{ titulo: string; aulas: AulaImpactada[] } | null>(null);
   const [verPassadas, setVerPassadas] = useState(false);
+  const [diaSel, setDiaSel] = useState<string | null>(null); // dia marcado clicado: mostra as ações
 
   const itens = data?.itens ?? [];
   const podeEditar = !!data?.pode_editar;
@@ -112,6 +113,16 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
     salvar.mutate(form);
   }
 
+  const removerDia = useMutation({
+    mutationFn: ({ id, dia }: { id: number; dia: string }) => professoresApi.removerDiaIndisponibilidade(professorId, id, dia),
+    onSuccess: (r, v) => {
+      toast.success(r.resultado === "excluido" ? "Indisponibilidade excluída" : `Dia ${br(v.dia)} removido`);
+      setDiaSel(null);
+      invalidar();
+    },
+    onError: (e) => toast.error(erroMsg(e)),
+  });
+
   async function verAulas(it: Indisponibilidade) {
     try {
       const aulas = await professoresApi.aulasDaIndisponibilidade(professorId, it.id);
@@ -122,6 +133,12 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
   function clicarDia(k: string) {
     if (!podeEditar) return;
     if (form?.id) return; // editando um registro: usa os campos de data
+    // Dia já marcado e nenhum período sendo escolhido: mostra as ações do dia (remover, editar)
+    if (!selInicio && !form && (porDia.get(k)?.length ?? 0) > 0) {
+      setDiaSel(diaSel === k ? null : k);
+      return;
+    }
+    setDiaSel(null);
     if (!selInicio || k < selInicio) {
       setSelInicio(k);
       setForm((f) => ({ ...(f ?? formVazio(k)), data_inicio: k, data_fim: k }));
@@ -154,7 +171,7 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
       <p className="text-xs text-gray-500 mb-3">
         Férias, viagens, licenças e outros compromissos em datas específicas. O planejamento não sugere o professor nesses dias
         e avisa se ele for escolhido manualmente.
-        {podeEditar && " Clique no dia inicial e depois no final para marcar um período."}
+        {podeEditar && " Clique no dia inicial e depois no final para marcar um período. Clique num dia já marcado para removê-lo."}
       </p>
 
       {isLoading ? (
@@ -188,6 +205,7 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
                       fora && "text-gray-300",
                       k === hojeIso && "font-bold",
                       noForm(k) && "ring-2 ring-inset ring-blue-400 bg-blue-50",
+                      diaSel === k && "ring-2 ring-inset ring-red-400",
                       selInicio === k && "bg-blue-100")}>
                     <span>{d.getDate()}</span>
                     {r0 && (
@@ -208,6 +226,37 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
               </div>
             )}
           </div>
+
+          {/* Ações do dia marcado */}
+          {diaSel && podeEditar && !form && (
+            <div className="mt-3 rounded-lg border border-red-200 bg-red-50/40 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-gray-700">{br(diaSel)}</span>
+                <button type="button" onClick={() => setDiaSel(null)} className="text-gray-400 hover:text-gray-700"><X className="h-4 w-4" /></button>
+              </div>
+              {(porDia.get(diaSel) ?? []).map((it) => (
+                <div key={it.id} className="flex flex-wrap items-center gap-2">
+                  <span className={cn("text-[10px] rounded border px-1.5 py-0.5", cor(it.tipo))}>{it.tipo}</span>
+                  <span className="text-xs text-gray-600 tabular-nums flex-1 min-w-0">
+                    {it.data_inicio === it.data_fim ? "só este dia" : `período ${br(it.data_inicio)} a ${br(it.data_fim)}`}
+                    {it.horario_inicio && ` · ${it.horario_inicio}–${it.horario_fim}`}
+                  </span>
+                  <button type="button" disabled={removerDia.isPending}
+                    onClick={() => removerDia.mutate({ id: it.id, dia: diaSel })}
+                    className="flex items-center gap-1 px-2 py-1 text-xs rounded-md border border-red-200 bg-white text-red-700 hover:bg-red-50 disabled:opacity-50">
+                    {removerDia.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                    Remover este dia
+                  </button>
+                  <button type="button" onClick={() => { setDiaSel(null); setForm({ ...it, observacao: it.observacao ?? "", diaInteiro: !it.horario_inicio }); }}
+                    className="flex items-center gap-1 px-2 py-1 text-xs rounded-md border bg-white text-gray-700 hover:bg-gray-50">
+                    <Pencil className="h-3 w-3" /> Editar período
+                  </button>
+                </div>
+              ))}
+              <button type="button" onClick={() => { const k = diaSel; setDiaSel(null); setSelInicio(k); setForm(formVazio(k)); }}
+                className="text-[11px] text-primary hover:underline">+ Marcar outro motivo a partir deste dia</button>
+            </div>
+          )}
 
           {/* Formulário */}
           {form && (
