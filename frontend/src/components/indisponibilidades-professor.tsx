@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   CalendarX, ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Loader2, AlertTriangle, X, Check, ListChecks,
@@ -74,6 +74,7 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
 
   const invalidar = () => {
     qc.invalidateQueries({ queryKey: chave });
+    qc.invalidateQueries({ queryKey: ["indisponibilidade-aulas", professorId] });
     qc.invalidateQueries({ queryKey: ["professores-ocupacao"] });
   };
 
@@ -92,9 +93,8 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
       setForm(null);
       setSelInicio(null);
       invalidar();
-      if (r.aulas_impactadas.length) {
-        setImpacto({ titulo: `${r.item.tipo} — ${br(r.item.data_inicio)} a ${br(r.item.data_fim)}`, aulas: r.aulas_impactadas });
-      }
+      // As aulas em choque aparecem no quadro fixo "aulas planejadas em datas indisponíveis"
+      if (r.aulas_impactadas.length) toast.warning(`${r.aulas_impactadas.length} aula(s) já planejada(s) nessas datas — veja a lista abaixo`);
     },
     onError: (e) => toast.error(erroMsg(e)),
   });
@@ -151,6 +151,18 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
   const noForm = (k: string) => !!form && !form.id && k >= form.data_inicio && k <= form.data_fim;
   const futuras = itens.filter((i) => i.data_fim >= hojeIso).sort((a, b) => a.data_inicio.localeCompare(b.data_inicio));
   const passadas = itens.filter((i) => i.data_fim < hojeIso);
+  // Choques: aulas já gravadas nas indisponibilidades atuais/futuras (fica sempre visível)
+  const choquesQ = useQueries({
+    queries: futuras.map((it) => ({
+      queryKey: ["indisponibilidade-aulas", professorId, it.id, it.data_inicio, it.data_fim, it.horario_inicio, it.horario_fim],
+      queryFn: () => professoresApi.aulasDaIndisponibilidade(professorId, it.id),
+      staleTime: 30_000,
+    })),
+  });
+  const choques = futuras.flatMap((it, i) => (choquesQ[i]?.data ?? [])
+    .filter((a) => a.data >= hojeIso)
+    .map((a) => ({ ...a, motivo: it.tipo })))
+    .sort((a, b) => (a.data + a.horario).localeCompare(b.data + b.horario));
   const tiposNoMes = Array.from(new Set(dias.filter((d) => d.getMonth() === mes.getMonth())
     .flatMap((d) => (porDia.get(iso(d)) ?? []).map((x) => x.tipo))));
 
@@ -342,6 +354,32 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
                   )}
                 </div>
                 <button type="button" onClick={() => setImpacto(null)} className="text-amber-700 hover:text-amber-900"><X className="h-4 w-4" /></button>
+              </div>
+            </div>
+          )}
+
+          {/* Choques com aulas já planejadas (sempre visível enquanto houver) */}
+          {choques.length > 0 && (
+            <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-amber-900">
+                    {choques.length} aula(s) planejada(s) em datas indisponíveis
+                  </p>
+                  <p className="text-[11px] text-amber-800">Nada foi alterado: troque o professor dessas aulas no planejamento ou pelo Otimizar regência. Clique para abrir o evento.</p>
+                  <ul className="mt-2 max-h-56 overflow-y-auto divide-y divide-amber-200 text-[11px] text-amber-900">
+                    {choques.map((a) => (
+                      <li key={a.aula_id}>
+                        <a href={`/eventos?evento=${a.evento_id}`} className="py-1 flex gap-2 hover:bg-amber-100 rounded px-1 -mx-1">
+                          <span className="tabular-nums shrink-0">{br(a.data)} {a.horario}</span>
+                          <span className="truncate flex-1">{a.turma}{a.uc ? ` — ${a.uc}` : ""}</span>
+                          <span className={cn("shrink-0 text-[10px] rounded border px-1", cor(a.motivo))}>{a.motivo}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             </div>
           )}
