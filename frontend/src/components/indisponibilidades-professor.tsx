@@ -104,6 +104,14 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
     onError: (e) => toast.error(erroMsg(e)),
   });
 
+  function enviar() {
+    if (!form || salvar.isPending) return;
+    if (!form.data_inicio || !form.data_fim) { toast.error("Informe as datas de início e fim"); return; }
+    if (form.data_fim < form.data_inicio) { toast.error("A data final é anterior à inicial"); return; }
+    if (!form.diaInteiro && (!form.horario_inicio || !form.horario_fim)) { toast.error("Informe o horário de início e de fim"); return; }
+    salvar.mutate(form);
+  }
+
   async function verAulas(it: Indisponibilidade) {
     try {
       const aulas = await professoresApi.aulasDaIndisponibilidade(professorId, it.id);
@@ -203,7 +211,9 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
 
           {/* Formulário */}
           {form && (
-            <form onSubmit={(e) => { e.preventDefault(); salvar.mutate(form); }}
+            // Não é <form>: este bloco fica dentro do formulário do cadastro do professor, e formulário
+            // dentro de formulário faz o navegador enviar o de fora (recarregando a página sem salvar).
+            <div onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); enviar(); } }}
               className="mt-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-gray-700">{form.id ? "Editar indisponibilidade" : "Nova indisponibilidade"}</span>
@@ -254,11 +264,11 @@ export function IndisponibilidadesProfessor({ professorId }: { professorId: numb
               </p>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => { setForm(null); setSelInicio(null); }} className="px-3 py-1.5 text-xs border rounded-md bg-white hover:bg-gray-50">Cancelar</button>
-                <button type="submit" disabled={salvar.isPending} className="btn-primary text-xs flex items-center gap-1 disabled:opacity-50">
+                <button type="button" onClick={enviar} disabled={salvar.isPending} className="btn-primary text-xs flex items-center gap-1 disabled:opacity-50">
                   {salvar.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />} Salvar
                 </button>
               </div>
-            </form>
+            </div>
           )}
 
           {/* Aulas já gravadas que caem no período */}

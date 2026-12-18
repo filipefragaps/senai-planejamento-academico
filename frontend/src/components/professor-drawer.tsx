@@ -477,7 +477,7 @@ export function ProfessorDrawer({ professor, onClose, onSaved, onDeleted }: Prop
 
         {/* ── Conteúdo rolável ── */}
         <div className="flex-1 overflow-y-auto">
-          <form id="prof-form" onSubmit={isEdit ? undefined : handleCreate}>
+          <form id="prof-form" onSubmit={isEdit ? (e) => e.preventDefault() : handleCreate}>
 
             {/* ═══════════ DADOS BÁSICOS ═══════════ */}
             <section className="p-6 border-b">
