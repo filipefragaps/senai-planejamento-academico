@@ -167,6 +167,19 @@ def _col_first(df: pd.DataFrame, *candidates: str) -> str | None:
     return None
 
 
+
+async def _sincronizar_ch_cursos(db: AsyncSession, curso_ids) -> None:
+    """CH total do curso = soma das UCs (presenciais + EaD)."""
+    from sqlalchemy import func as _f
+    await db.flush()
+    for cid in set(curso_ids):
+        total = (await db.execute(select(_f.coalesce(_f.sum(UnidadeCurricular.carga_horaria), 0))
+                                  .where(UnidadeCurricular.curso_id == cid))).scalar() or 0
+        if total > 0:
+            c = await db.get(Curso, cid)
+            if c:
+                c.carga_horaria_total = int(total)
+
 class ExcelImportService:
 
     async def importar(self, file_bytes: bytes, db: AsyncSession) -> dict:
@@ -346,6 +359,7 @@ class ExcelImportService:
                     for k, v in dados_uc.items():
                         setattr(existing_uc, k, v)
 
+        await _sincronizar_ch_cursos(db, curso_id_map.values())
         return count
 
     # ─── CURSOS (extraídos da aba ATUAÇÃO) ───────────────────────────────────────
@@ -456,6 +470,7 @@ class ExcelImportService:
                     for k, v in dados_uc.items():
                         setattr(existing_uc, k, v)
 
+        await _sincronizar_ch_cursos(db, curso_id_map.values())
         return count
 
     # ─── UCs da aba CURSOS (suplemento) ─────────────────────────────────────────

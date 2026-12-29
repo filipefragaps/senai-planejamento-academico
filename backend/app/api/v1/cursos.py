@@ -31,6 +31,18 @@ def _uc_dict(uc: UnidadeCurricular) -> dict:
     }
 
 
+async def _sincronizar_ch(db: AsyncSession, curso_id: int) -> None:
+    """CH total do curso = soma das UCs (presenciais + EaD), sempre que o curso tem UCs."""
+    await db.flush()
+    total = (await db.execute(
+        select(func.coalesce(func.sum(UnidadeCurricular.carga_horaria), 0)).where(UnidadeCurricular.curso_id == curso_id)
+    )).scalar() or 0
+    if total > 0:
+        curso = await db.get(Curso, curso_id)
+        if curso and curso.carga_horaria_total != total:
+            curso.carga_horaria_total = total
+
+
 async def _validar_prerequisitos(db: AsyncSession, curso_id: int, uc_id: int | None, ids: list[int] | None) -> list[int]:
     """Pré-requisitos: UCs do mesmo curso, sem a própria UC e sem dependência circular."""
     from app.services.prerequisitos import mapa_prerequisitos, tem_ciclo
@@ -271,6 +283,7 @@ async def criar_uc(
         pre_requisitos=await _validar_prerequisitos(db, curso_id, None, data.pre_requisitos) or None,
     )
     db.add(uc)
+    await _sincronizar_ch(db, curso_id)
     await db.commit()
     await db.refresh(uc)
     return uc
@@ -314,6 +327,7 @@ async def atualizar_uc(
     for campo, valor in updates.items():
         setattr(uc, campo, valor)
 
+    await _sincronizar_ch(db, curso_id)
     await db.commit()
     await db.refresh(uc)
     return uc
@@ -340,6 +354,7 @@ async def deletar_uc(
         if outra.pre_requisitos and uc_id in outra.pre_requisitos:
             outra.pre_requisitos = [i for i in outra.pre_requisitos if i != uc_id] or None
     await db.delete(uc)
+    await _sincronizar_ch(db, curso_id)
     await db.commit()
 
 

@@ -33,3 +33,16 @@ async def test_ucs_por_pasta_previa_e_excel(client, db_session):
     assert linhas[0] == ["99881", "TÉCNICO TESTE PASTA", "BÁSICO", "UC A", "1", 40, "Presencial"]
     assert linhas[1][-1] == "EaD"
     assert linhas[2][3] == "TOTAL DO CURSO" and linhas[2][5] == 60
+
+
+async def test_ch_total_do_curso_soma_presencial_e_ead(client, db_session):
+    admin = await _usuario(db_session, "admin", "AdminCH")
+    c = Curso(codigo="99882", nome="CURSO CH", carga_horaria_total=40)  # importação gravou só a presencial
+    db_session.add(c)
+    await db_session.flush()
+    url = f"/api/v1/cursos/{c.id}/ucs"
+    for cod, tipo, ch in (("1", "Presencial", 40), ("2", "EAD", 20)):
+        r = await client.post(url, headers=_hdr(admin), json={
+            "codigo_uc": cod, "nome": f"UC {cod}", "tipo": tipo, "modulo_etapa": "BÁSICO", "carga_horaria": ch})
+        assert r.status_code == 201, r.text
+    assert (await client.get(f"/api/v1/cursos/{c.id}", headers=_hdr(admin))).json()["carga_horaria_total"] == 60

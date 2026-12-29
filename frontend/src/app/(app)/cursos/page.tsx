@@ -168,6 +168,7 @@ export default function CursosPage() {
     onSuccess: () => {
       toast.success("UC adicionada!");
       qc.invalidateQueries({ queryKey: ["ucs", selected!.id] });
+      qc.invalidateQueries({ queryKey: ["cursos"] }); // CH total do curso acompanha a soma das UCs
       setUcEditId(null);
       setUcModuloNovo(null);
       setFormUc(FORM_VAZIO_UC);
@@ -181,6 +182,7 @@ export default function CursosPage() {
     onSuccess: () => {
       toast.success("UC atualizada!");
       qc.invalidateQueries({ queryKey: ["ucs", selected!.id] });
+      qc.invalidateQueries({ queryKey: ["cursos"] }); // CH total do curso acompanha a soma das UCs
       setUcEditId(null);
       setFormUc(FORM_VAZIO_UC);
     },
@@ -192,6 +194,7 @@ export default function CursosPage() {
     onSuccess: () => {
       toast.success("UC removida.");
       qc.invalidateQueries({ queryKey: ["ucs", selected!.id] });
+      qc.invalidateQueries({ queryKey: ["cursos"] }); // CH total do curso acompanha a soma das UCs
     },
     onError: (err: any) => toast.error(err?.response?.data?.detail || "Erro ao remover UC"),
   });
@@ -586,7 +589,7 @@ export default function CursosPage() {
                     </div>
                     <h3 className="font-semibold text-gray-900 text-sm leading-tight">{selected.nome}</h3>
                     <div className="flex gap-3 mt-2 text-xs text-gray-500 flex-wrap">
-                      <span>Total: <strong className="text-gray-800">{selected.carga_horaria_total}h</strong></span>
+                      <span>Total: <strong className="text-gray-800">{ucs.length ? ucs.reduce((t, u) => t + (u.carga_horaria || 0), 0) : selected.carga_horaria_total}h</strong></span>
                       {totalPresencial > 0 && <span>Presencial: <strong className="text-blue-700">{totalPresencial}h</strong></span>}
                       {totalEad > 0 && <span>EaD: <strong className="text-purple-700">{totalEad}h</strong></span>}
                       <span className="badge bg-blue-50 text-blue-700">{selected.modalidade}</span>

@@ -97,6 +97,13 @@ async def _aplicar_migracoes(engine) -> None:
     # Retrocompatibilidade: dados padrão
     for stmt in [
         "UPDATE atuacoes SET modalidade = 'Habilitação Técnica' WHERE modalidade IS NULL OR modalidade = ''",
+        # CH total do curso = soma das UCs (presenciais + EaD); a importação gravava só a presencial
+        (
+            "UPDATE cursos SET carga_horaria_total = (SELECT SUM(u.carga_horaria) FROM unidades_curriculares u "
+            "WHERE u.curso_id = cursos.id) "
+            "WHERE (SELECT COALESCE(SUM(u.carga_horaria), 0) FROM unidades_curriculares u WHERE u.curso_id = cursos.id) > 0 "
+            "AND carga_horaria_total <> (SELECT SUM(u.carga_horaria) FROM unidades_curriculares u WHERE u.curso_id = cursos.id)"
+        ),
         (
             "UPDATE calendario_academico SET letivo = 0 "
             "WHERE LOWER(tipo) IN ('feriado','recesso','ferias','férias','folga',"
