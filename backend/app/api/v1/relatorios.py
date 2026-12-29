@@ -164,3 +164,112 @@ async def exportar_historico_endpoint(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=cronograma.xlsx"},
     )
+
+
+def _pastas_lista(pastas: str) -> list[str]:
+    import re
+    vistos, out = set(), []
+    for p in re.split(r"[\s,;]+", pastas or ""):
+        p = p.strip().strip("()")
+        if p and p not in vistos:
+            vistos.add(p)
+            out.append(p)
+    return out
+
+
+async def _ucs_das_pastas(db: AsyncSession, pastas: list[str]):
+    from sqlalchemy import select
+    from app.models.curso import Curso
+    from app.models.unidade_curricular import UnidadeCurricular
+    cursos = {c.codigo: c for c in (await db.execute(select(Curso).where(Curso.codigo.in_(pastas)))).scalars().all()}
+    blocos = []
+    for p in pastas:
+        c = cursos.get(p)
+        if not c:
+            continue
+        ucs = (await db.execute(
+            select(UnidadeCurricular).where(UnidadeCurricular.curso_id == c.id)
+            .order_by(UnidadeCurricular.modulo_etapa, UnidadeCurricular.sequencia, UnidadeCurricular.id)
+        )).scalars().all()
+        blocos.append((c, ucs))
+    return blocos, [p for p in pastas if p not in cursos]
+
+
+def _modalidade_uc(tipo: str | None) -> str:
+    t = (tipo or "").strip().upper()
+    return "EaD" if t in ("EAD", "EAD/SEMIPRESENCIAL") else ("Híbrido" if t.startswith("H") else "Presencial")
+
+
+@router.get("/ucs-pastas")
+async def ucs_pastas_previa(pastas: str = Query(...), db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+    blocos, faltando = await _ucs_das_pastas(db, _pastas_lista(pastas))
+    return {
+        "cursos": [{
+            "pasta": c.codigo, "curso": c.nome, "ucs": len(ucs),
+            "ch_presencial": sum(u.carga_horaria or 0 for u in ucs if _modalidade_uc(u.tipo) == "Presencial"),
+            "ch_ead": sum(u.carga_horaria or 0 for u in ucs if _modalidade_uc(u.tipo) == "EaD"),
+            "ch_total": sum(u.carga_horaria or 0 for u in ucs),
+        } for c, ucs in blocos],
+        "nao_encontradas": faltando,
+    }
+
+
+@router.get("/ucs-pastas/excel")
+async def ucs_pastas_excel(pastas: str = Query(...), db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    lista = _pastas_lista(pastas)
+    if not lista:
+        raise HTTPException(400, "Informe ao menos uma pasta")
+    blocos, faltando = await _ucs_das_pastas(db, lista)
+    if not blocos:
+        raise HTTPException(404, "Nenhuma das pastas foi encontrada: " + ", ".join(faltando))
+
+    wb = openpyxl.Workbook()
+    cab_fill = PatternFill("solid", fgColor="1F4E79")
+    cab_font = Font(bold=True, color="FFFFFF")
+    tot_fill = PatternFill("solid", fgColor="DDEBF7")
+
+    def cabecalho(ws, cols, larguras):
+        ws.append(cols)
+        for i, w in enumerate(larguras, 1):
+            cel = ws.cell(row=1, column=i)
+            cel.fill, cel.font = cab_fill, cab_font
+            cel.alignment = Alignment(vertical="center", wrap_text=True)
+            ws.column_dimensions[get_column_letter(i)].width = w
+        ws.freeze_panes = "A2"
+
+    ws = wb.active
+    ws.title = "UCs"
+    cabecalho(ws, ["Pasta", "Curso", "Módulo / Etapa", "UC", "Código da UC", "Carga Horária", "Modalidade"],
+              [10, 50, 30, 60, 14, 14, 13])
+    for c, ucs in blocos:
+        for u in ucs:
+            ws.append([c.codigo, c.nome, u.modulo_etapa or "", u.nome, u.codigo_uc, u.carga_horaria or 0,
+                       _modalidade_uc(u.tipo)])
+        ws.append([c.codigo, c.nome, "", "TOTAL DO CURSO", "", sum(u.carga_horaria or 0 for u in ucs), ""])
+        for cel in ws[ws.max_row]:
+            cel.fill, cel.font = tot_fill, Font(bold=True)
+    ws.auto_filter.ref = f"A1:G{ws.max_row}"
+
+    rs = wb.create_sheet("Resumo")
+    cabecalho(rs, ["Pasta", "Curso", "Nº de UCs", "CH Presencial", "CH EaD", "CH Total"], [10, 50, 11, 14, 11, 11])
+    for c, ucs in blocos:
+        rs.append([c.codigo, c.nome, len(ucs),
+                   sum(u.carga_horaria or 0 for u in ucs if _modalidade_uc(u.tipo) == "Presencial"),
+                   sum(u.carga_horaria or 0 for u in ucs if _modalidade_uc(u.tipo) == "EaD"),
+                   sum(u.carga_horaria or 0 for u in ucs)])
+    if faltando:
+        rs.append([])
+        rs.append(["Pastas não encontradas: " + ", ".join(faltando)])
+        rs.cell(row=rs.max_row, column=1).font = Font(bold=True, color="C00000")
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    nome = "ucs_pastas_" + "_".join(c.codigo for c, _ in blocos[:6]) + ".xlsx"
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue()),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={nome}"},
+    )

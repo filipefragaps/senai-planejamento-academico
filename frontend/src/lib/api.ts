@@ -424,6 +424,13 @@ export const relatoriosApi = {
     }),
   ucsEvento: (eventoId: number) =>
     api.get(`/relatorios/ucs-evento/${eventoId}`).then((r) => r.data),
+  ucsPastas: (pastas: string) =>
+    api.get("/relatorios/ucs-pastas", { params: { pastas } }).then((r) => r.data as {
+      cursos: { pasta: string; curso: string; ucs: number; ch_presencial: number; ch_ead: number; ch_total: number }[];
+      nao_encontradas: string[];
+    }),
+  ucsPastasExcel: (pastas: string) =>
+    api.get("/relatorios/ucs-pastas/excel", { params: { pastas }, responseType: "blob" }),
   ucsEventoExcel: (eventoId: number) =>
     api.get(`/relatorios/ucs-evento/${eventoId}/excel`, { responseType: "blob" }),
 };

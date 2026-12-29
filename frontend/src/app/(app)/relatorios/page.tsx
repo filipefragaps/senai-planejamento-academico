@@ -591,6 +591,9 @@ export default function RelatoriosPage() {
         </div>
       </section>
 
+      {/* ── Estrutura curricular por pasta ───────────────────────────────── */}
+      <UcsPorPasta />
+
       {/* ── UCs por Evento ────────────────────────────────────────────────── */}
       <section>
         <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
@@ -1854,5 +1857,109 @@ export default function RelatoriosPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Estrutura curricular (UCs) de uma ou mais pastas — códigos de curso — exportada em Excel. */
+function UcsPorPasta() {
+  const [texto, setTexto] = useState("");
+  const [previa, setPrevia] = useState<Awaited<ReturnType<typeof relatoriosApi.ucsPastas>> | null>(null);
+  const [carregando, setCarregando] = useState<"" | "previa" | "excel">("");
+  // Aceita "18144, 18123" ou um texto colado com as pastas entre parênteses: "Técnico em X (18144)"
+  const pastas = (() => {
+    const entre = Array.from(texto.matchAll(/\((\d+)\)/g)).map((m) => m[1]);
+    const base = entre.length ? entre : texto.split(/[\s,;]+/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
+    return Array.from(new Set(base));
+  })();
+
+  async function verPrevia() {
+    if (!pastas.length) return;
+    setCarregando("previa");
+    try { setPrevia(await relatoriosApi.ucsPastas(pastas.join(","))); }
+    catch { toast.error("Erro ao consultar as pastas"); }
+    finally { setCarregando(""); }
+  }
+
+  async function exportar() {
+    if (!pastas.length) return;
+    setCarregando("excel");
+    try {
+      const res = await relatoriosApi.ucsPastasExcel(pastas.join(","));
+      downloadBlob(res.data, `ucs_pastas_${pastas.slice(0, 6).join("_")}.xlsx`);
+      toast.success("Planilha exportada!");
+    } catch (e: any) {
+      let msg = "Erro ao exportar";
+      try { const j = JSON.parse(await e?.response?.data?.text?.()); if (j?.detail) msg = j.detail; } catch {}
+      toast.error(msg);
+    } finally { setCarregando(""); }
+  }
+
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">Estrutura curricular por pasta</h2>
+      <div className="card p-6">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="p-2 bg-indigo-100 rounded-lg">
+            <ListChecks className="h-5 w-5 text-indigo-600" />
+          </div>
+          <div>
+            <h3 className="font-semibold text-gray-800">UCs por pasta</h3>
+            <p className="text-xs text-gray-400">Curso, módulo, UC, código, carga horária e modalidade (Presencial/EaD) de cada pasta</p>
+          </div>
+        </div>
+        <label className="block text-xs text-gray-500 mb-1 font-medium">Pastas (códigos dos cursos)</label>
+        <textarea
+          className="input w-full min-h-[72px] text-sm"
+          placeholder={"Ex.: 18144, 18123, 17579 — ou cole a lista de eventos: só os números entre parênteses são usados"}
+          value={texto}
+          onChange={(e) => { setTexto(e.target.value); setPrevia(null); }}
+        />
+        <div className="flex flex-wrap items-center gap-2 mt-2">
+          <span className="text-xs text-gray-500 flex-1 min-w-0">
+            {pastas.length ? <>{pastas.length} pasta(s): <span className="tabular-nums">{pastas.join(", ")}</span></> : "Nenhuma pasta informada"}
+          </span>
+          <button type="button" onClick={verPrevia} disabled={!pastas.length || !!carregando}
+            className="px-3 py-2 text-sm border rounded-md bg-white hover:bg-gray-50 disabled:opacity-50">
+            {carregando === "previa" ? "Consultando..." : "Ver prévia"}
+          </button>
+          <button type="button" onClick={exportar} disabled={!pastas.length || !!carregando}
+            className="btn-primary flex items-center gap-2 px-4 disabled:opacity-50">
+            <Download className="h-4 w-4" />
+            {carregando === "excel" ? "Exportando..." : "Exportar Excel"}
+          </button>
+        </div>
+        {previa && (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-gray-500 border-b">
+                  <th className="text-left py-1.5 pr-3 font-medium">Pasta</th>
+                  <th className="text-left py-1.5 pr-3 font-medium">Curso</th>
+                  <th className="text-right py-1.5 px-2 font-medium">UCs</th>
+                  <th className="text-right py-1.5 px-2 font-medium">Presencial</th>
+                  <th className="text-right py-1.5 px-2 font-medium">EaD</th>
+                  <th className="text-right py-1.5 pl-2 font-medium">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {previa.cursos.map((c) => (
+                  <tr key={c.pasta}>
+                    <td className="py-1.5 pr-3 tabular-nums text-gray-500">{c.pasta}</td>
+                    <td className="py-1.5 pr-3 text-gray-800">{c.curso}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{c.ucs}</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{c.ch_presencial}h</td>
+                    <td className="py-1.5 px-2 text-right tabular-nums">{c.ch_ead}h</td>
+                    <td className="py-1.5 pl-2 text-right tabular-nums font-medium">{c.ch_total}h</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {previa.nao_encontradas.length > 0 && (
+              <p className="mt-2 text-xs text-red-600">Pastas não encontradas: {previa.nao_encontradas.join(", ")}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
