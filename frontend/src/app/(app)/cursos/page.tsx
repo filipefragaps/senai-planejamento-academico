@@ -894,7 +894,7 @@ function UCRow({ uc, nomesPre, idx, total, modulosExistentes, moduloAtual, onEdi
         </button>
       </div>
       <span className="text-xs font-mono text-gray-400 w-14 shrink-0">{uc.codigo_uc}</span>
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-[12rem]">
         <p className="text-sm text-gray-800 leading-tight break-words">{uc.nome}</p>
         {nomesPre.length > 0 && (
           <p className="text-[10px] text-amber-700 leading-tight mt-0.5" title="Só começa depois que estas UCs forem concluídas">
@@ -906,7 +906,7 @@ function UCRow({ uc, nomesPre, idx, total, modulosExistentes, moduloAtual, onEdi
         {/* Mover para outro módulo */}
         {modulosExistentes.length > 1 && (
           <select
-            className="input text-[10px] py-0.5 px-1.5 h-6"
+            className="input text-[10px] py-0.5 px-1.5 h-6 w-24"
             value=""
             onChange={(e) => { if (e.target.value) onMoverParaModulo(e.target.value); }}
             title="Mover para módulo"
